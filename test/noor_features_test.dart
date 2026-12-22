@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hijri/hijri_calendar.dart';
 import 'package:noor/data/mushaf.dart';
@@ -31,12 +30,24 @@ void main() {
       expect(tafsir[i].length, quran[i].verses.length);
       expect(tafsir[i].every((v) => v.text.trim().isNotEmpty), isTrue);
     }
-    for (final page in [1, 2, 42, 187, 582, 604]) {
-      expect(
-        (await rootBundle.load(MushafIndex.imagePath(page))).lengthInBytes,
-        greaterThan(10000),
-      );
+    final actual = <(int, int)>[];
+    for (var page = 1; page <= MushafIndex.pageCount; page++) {
+      final sections = m.sectionsForPage(quran, page);
+      expect(sections, isNotEmpty);
+      for (final section in sections) {
+        expect(section.last, greaterThanOrEqualTo(section.first));
+        for (var verse = section.first; verse <= section.last; verse++) {
+          actual.add((section.surah.id, verse));
+          expect(m.pageFor(section.surah.id, verse), page);
+        }
+      }
     }
+    expect(actual, [
+      for (final surah in quran)
+        for (var verse = 1; verse <= surah.verses.length; verse++)
+          (surah.id, verse),
+    ]);
+
   });
 
   test('القراء المطلوبون وتصنيف التسجيلات', () async {

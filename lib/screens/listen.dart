@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:audio_service/audio_service.dart';
 
 import '../data/repository.dart';
 import '../services/audio.dart';
+import '../services/downloads.dart';
+import 'devotional.dart';
 import 'common.dart';
 
 class ListenScreen extends StatefulWidget {
@@ -21,8 +23,16 @@ class _ListenScreenState extends State<ListenScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('الاستماع للقرآن')),
-      bottomNavigationBar: const SafeArea(child: MiniPlayer()),
+      appBar: AppBar(
+        title: const Text('الاستماع'),
+        actions: [
+          IconButton(
+            tooltip: 'التحميلات',
+            icon: const Icon(Icons.download_done),
+            onPressed: () => open(context, DownloadedAudioScreen(reciters: _reciters)),
+          ),
+        ],
+      ),
       body: Loader<List<Reciter>>(
         future: _reciters,
         builder: (reciters) {
@@ -37,6 +47,16 @@ class _ListenScreenState extends State<ListenScreen> {
           final names = groups.keys.toList();
           return Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: Card(child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.mic_none)),
+                  title: const Text('الابتهالات والمدائح'),
+                  subtitle: const Text('استماع وتحميل'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => open(context, const DevotionalScreen()),
+                )),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
                 child: SegmentedButton<RecitationType>(
@@ -139,53 +159,66 @@ class ReciterEditionsScreen extends StatelessWidget {
       );
 }
 
-class ReciterScreen extends StatelessWidget {
+class ReciterScreen extends StatefulWidget {
   const ReciterScreen({super.key, required this.reciter});
-
   final Reciter reciter;
+  @override
+  State<ReciterScreen> createState() => _ReciterScreenState();
+}
+
+class _ReciterScreenState extends State<ReciterScreen> {
+  bool savedOnly = false;
+  Reciter get reciter => widget.reciter;
 
   @override
   Widget build(BuildContext context) {
+    final downloads = QuranDownloads.instance;
     return Scaffold(
-      appBar: AppBar(title: Text(reciter.name)),
+      appBar: AppBar(
+        title: Text(reciter.name),
+        actions: [
+          IconButton(
+            tooltip: savedOnly ? 'عرض كل السور' : 'عرض السور المحملة فقط',
+            icon: Icon(savedOnly ? Icons.download_done : Icons.download_outlined),
+            onPressed: () => setState(() => savedOnly = !savedOnly),
+          ),
+        ],
+      ),
       bottomNavigationBar: const SafeArea(child: MiniPlayer()),
       body: Loader<List<Surah>>(
         future: Repository.quran,
         builder: (quran) {
           final names = {for (final s in quran) s.id: s.name};
-          return ListView.builder(
-            itemCount: reciter.surahs.length + 1,
-            itemBuilder: (context, i) {
-              if (i == 0) {
-                return ListTile(
+          return AnimatedBuilder(
+            animation: downloads,
+            builder: (context, _) {
+              final ids = savedOnly
+                  ? reciter.surahs.where((id) => downloads.isDownloaded(reciter.urlFor(id))).toList()
+                  : reciter.surahs;
+              return Column(children: [
+                ListTile(
                   title: Text(reciter.moshaf),
-                  subtitle: Text(
-                    '${reciter.surahs.length} سورة · ${reciter.source} · يحتاج إنترنت',
-                  ),
-                );
-              }
-              final id = reciter.surahs[i - 1];
-              return ListTile(
-                leading: CircleAvatar(child: Text('$id')),
-                title: Text('سورة ${names[id]}'),
-                trailing: const Icon(Icons.play_arrow),
-                onTap: () async {
-                  try {
-                    await QuranAudio.play(reciter, id, names);
-                  } on PlayerInterruptedException {
-                    // المستخدم اختار سورة أخرى أثناء التحميل.
-                  } catch (_) {
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'تعذر تشغيل التلاوة، تحقق من اتصال الإنترنت',
-                        ),
-                      ),
-                    );
-                  }
-                },
-              );
+                  subtitle: Text(savedOnly
+                    ? '${ids.length} سورة محملة'
+                    : '${ids.length} سورة · ${reciter.source}'),
+                ),
+                Expanded(child: ids.isEmpty
+                  ? const Center(child: Text('لا توجد سور محملة لهذا التسجيل'))
+                  : ListView.builder(
+                    itemCount: ids.length,
+                    itemBuilder: (context, i) {
+                      final id = ids[i];
+                      return RecordingTile(
+                        key: ValueKey(reciter.urlFor(id)),
+                        uri: reciter.urlFor(id),
+                        title: 'سورة ${names[id]}',
+                        subtitle: reciter.name,
+                        leading: CircleAvatar(child: Text('$id')),
+                        onPlay: () => QuranAudio.play(reciter, id, names),
+                      );
+                    },
+                  )),
+              ]);
             },
           );
         },
@@ -194,67 +227,115 @@ class ReciterScreen extends StatelessWidget {
   }
 }
 
-/// شريط التشغيل السفلي، يظهر فقط عند وجود تلاوة.
-class MiniPlayer extends StatelessWidget {
-  const MiniPlayer({super.key});
+/// Same play/download/delete interaction for Quran and devotional recordings.
+class RecordingTile extends StatelessWidget {
+  const RecordingTile({
+    super.key, required this.uri, required this.title, required this.subtitle,
+    required this.onPlay, this.leading,
+  });
+  final Uri uri;
+  final String title, subtitle;
+  final Future<void> Function() onPlay;
+  final Widget? leading;
+
+  Future<void> _play(BuildContext context) async {
+    try {
+      await onPlay();
+    } on PlayerInterruptedException {
+      // A different recording was selected while loading.
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر التشغيل. تحقق من الملف أو الاتصال بالإنترنت.')),
+      );
+    }
+  }
+
+  Future<void> _download(BuildContext context) async {
+    try {
+      await QuranDownloads.instance.download(uri);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حفظ التسجيل للاستماع بدون إنترنت')),
+      );
+    } on DownloadCancelled {
+      // Cancellation is a normal user action.
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error is StateError
+          ? error.message.toString()
+          : 'تعذر التحميل. تحقق من الاتصال ومساحة التخزين.')),
+      );
+    }
+  }
+
+  Future<void> _remove(BuildContext context) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف التحميل؟'),
+        content: Text('سيتم حذف "$title" من الهاتف فقط، ويمكنك تحميله لاحقًا.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (accepted != true || !context.mounted) return;
+    try {
+      if (QuranAudio.player.processingState != ProcessingState.idle &&
+          QuranAudio.player.sequenceState.sequence.any((s) {
+            final tag = s.tag;
+            return tag is MediaItem && tag.id == uri.toString();
+          })) {
+        await QuranAudio.stop();
+      }
+      await QuranDownloads.instance.remove(uri);
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر حذف التسجيل')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final player = QuranAudio.player;
-    return StreamBuilder<SequenceState>(
-      stream: player.sequenceStateStream,
-      builder: (context, snap) {
-        final item = snap.data?.currentSource?.tag as MediaItem?;
-        if (item == null) return const SizedBox.shrink();
-        return Material(
-          color: Theme.of(context).colorScheme.primaryContainer,
-          elevation: 0,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const PlaybackSeekBar(),
-            ListTile(
-            title:
-                Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(item.artist ?? '',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              textDirection: TextDirection.ltr,
-              children: [
-                IconButton(
-                  tooltip: 'السورة السابقة',
-                  icon: const Icon(Icons.skip_previous),
-                  onPressed: player.hasPrevious ? player.seekToPrevious : null,
-                ),
-                StreamBuilder<PlayerState>(
-                  stream: player.playerStateStream,
-                  builder: (_, s) {
-                    final state = s.data;
-                    final playing = state?.playing ?? false;
-                    if (state?.processingState == ProcessingState.completed) {
-                      return IconButton(
-                        tooltip: 'إعادة التشغيل',
-                        icon: const Icon(Icons.replay),
-                        onPressed: () async {
-                          await player.seek(Duration.zero);
-                          await player.play();
-                        },
-                      );
-                    }
-                    return IconButton(
-                      tooltip: playing ? 'إيقاف مؤقت' : 'تشغيل',
-                      icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                      onPressed: playing ? player.pause : player.play,
-                    );
-                  },
-                ),
-                IconButton(
-                  tooltip: 'السورة التالية',
-                  icon: const Icon(Icons.skip_next),
-                  onPressed: player.hasNext ? player.seekToNext : null,
-                ),
+    final downloads = QuranDownloads.instance;
+    return AnimatedBuilder(
+      animation: downloads,
+      builder: (context, _) {
+        final saved = downloads.isDownloaded(uri);
+        final running = downloads.job(uri);
+        final pct = running?.progress;
+        return ListTile(
+          leading: leading ?? const CircleAvatar(child: Icon(Icons.headphones)),
+          title: Text(title),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (saved) Text('محفوظ • بدون إنترنت',
+                style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12)),
+              if (running != null) ...[
+                Text(running.cancelled ? 'جارٍ الإلغاء…' : pct == null
+                  ? 'جارٍ التحميل…' : 'جارٍ التحميل ${(pct * 100).round()}٪',
+                  style: const TextStyle(fontSize: 12)),
+                LinearProgressIndicator(value: pct),
               ],
-            ),
+            ],
           ),
+          onTap: () => _play(context),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+              tooltip: 'تشغيل التسجيل',
+              icon: const Icon(Icons.play_arrow),
+              onPressed: () => _play(context),
+            ),
+            IconButton(
+              tooltip: running != null ? 'إلغاء التحميل' : saved ? 'حذف التحميل' : 'تحميل التسجيل',
+              icon: Icon(running != null ? Icons.cancel_outlined : saved ? Icons.download_done : Icons.download_outlined),
+              onPressed: running != null
+                ? (running.cancelled ? null : () => downloads.cancel(uri))
+                : saved ? () => _remove(context) : () => _download(context),
+            ),
           ]),
         );
       },
@@ -262,24 +343,188 @@ class MiniPlayer extends StatelessWidget {
   }
 }
 
-class PlaybackSeekBar extends StatelessWidget {
-  const PlaybackSeekBar({super.key});
-  String stamp(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+/// All saved recordings in one place, including devotional tracks.
+class DownloadedAudioScreen extends StatelessWidget {
+  const DownloadedAudioScreen({super.key, required this.reciters});
+  final Future<List<Reciter>> reciters;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('التحميلات')),
+    bottomNavigationBar: const SafeArea(child: MiniPlayer()),
+    body: Loader<List<Reciter>>(
+      future: reciters,
+      builder: (reciterList) => Loader<List<Surah>>(
+        future: Repository.quran,
+        builder: (quran) => Loader<List<DevotionalTrack>>(
+          future: DevotionalCatalog.data,
+          builder: (tracks) {
+            final names = {for (final surah in quran) surah.id: surah.name};
+            final downloads = QuranDownloads.instance;
+            return AnimatedBuilder(animation: downloads, builder: (context, _) {
+              final saved = <Uri, (Reciter, int)>{};
+              for (final reciter in downloads.count == 0 ? const <Reciter>[] : reciterList) {
+                for (final surah in reciter.surahs) {
+                  final uri = reciter.urlFor(surah);
+                  if (downloads.isDownloaded(uri)) saved.putIfAbsent(uri, () => (reciter, surah));
+                }
+              }
+              final savedTracks = tracks.where((t) => downloads.isDownloaded(t.uri)).toList();
+              if (saved.isEmpty && savedTracks.isEmpty) {
+                return const Center(child: Text('لم تُحمّل أي تسجيلات بعد'));
+              }
+              return ListView(children: [
+                if (saved.isNotEmpty) const ListTile(title: Text('القرآن الكريم')),
+                for (final item in saved.entries)
+                  RecordingTile(
+                    key: ValueKey(item.key), uri: item.key,
+                    title: 'سورة ${names[item.value.$2]}',
+                    subtitle: '${item.value.$1.name} · ${item.value.$1.moshaf}',
+                    onPlay: () => QuranAudio.play(item.value.$1, item.value.$2, names),
+                  ),
+                if (savedTracks.isNotEmpty) const ListTile(title: Text('الابتهالات والمدائح')),
+                for (final track in savedTracks)
+                  RecordingTile(
+                    key: ValueKey(track.uri), uri: track.uri,
+                    title: track.title, subtitle: track.artist,
+                    onPlay: () => DevotionalCatalog.play(savedTracks, track),
+                  ),
+              ]);
+            });
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+/// A single player in the home shell; pushed reciter pages keep their own bar
+/// because the shell is hidden on those routes.
+class MiniPlayer extends StatelessWidget {
+  const MiniPlayer({super.key});
+
   @override
   Widget build(BuildContext context) {
     final player = QuranAudio.player;
-    return StreamBuilder<Duration?>(stream: player.durationStream, builder: (context, duration) {
-      final total = duration.data ?? Duration.zero;
-      return StreamBuilder<Duration>(stream: player.positionStream, builder: (context, position) {
-        final max = total.inMilliseconds.toDouble();
-        final value = (position.data ?? Duration.zero).inMilliseconds.toDouble().clamp(0.0, max).toDouble();
-        return Directionality(textDirection: TextDirection.ltr, child: Row(children: [
-          const SizedBox(width: 12), Text(stamp(Duration(milliseconds: value.toInt()))),
-          Expanded(child: Slider(value: value, max: max > 0 ? max : 1.0,
-            onChanged: max > 0 ? (v) => player.seek(Duration(milliseconds: v.toInt())) : null)),
-          Text(stamp(total)), const SizedBox(width: 12),
-        ]));
-      });
-    });
+    return StreamBuilder<PlayerState>(
+      stream: player.playerStateStream,
+      initialData: player.playerState,
+      builder: (context, playback) {
+        final state = playback.data ?? player.playerState;
+        if (state.processingState == ProcessingState.idle) {
+          return const SizedBox.shrink();
+        }
+        return StreamBuilder<SequenceState>(
+          stream: player.sequenceStateStream,
+          initialData: player.sequenceState,
+          builder: (context, snap) {
+            final item = snap.data?.currentSource?.tag as MediaItem?;
+            if (item == null) return const SizedBox.shrink();
+            final completed = state.processingState == ProcessingState.completed;
+            final playing = state.playing && !completed;
+            final loading = state.processingState == ProcessingState.loading ||
+                state.processingState == ProcessingState.buffering;
+            final colors = Theme.of(context).colorScheme;
+            Widget control(IconData icon, String label, VoidCallback? action) =>
+                IconButton(
+                  icon: Icon(icon, size: 23),
+                  tooltip: label,
+                  onPressed: action,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.all(5),
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 42),
+                );
+            return Material(
+              color: colors.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 3, 10, 4),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const PlaybackSeekBar(),
+                  Row(children: [
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.onPrimaryContainer, fontWeight: FontWeight.w700)),
+                        Text(item.artist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.onPrimaryContainer, fontSize: 12)),
+                      ],
+                    )),
+                    Directionality(textDirection: TextDirection.ltr, child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        control(Icons.skip_previous, 'السابق', player.hasPrevious ? QuranAudio.handler.skipToPrevious : null),
+                        if (loading && playing)
+                          const SizedBox(width: 38, height: 42, child: Center(child: SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2))))
+                        else
+                          control(completed ? Icons.replay : playing ? Icons.pause : Icons.play_arrow,
+                            completed ? 'إعادة التشغيل' : playing ? 'إيقاف مؤقت' : 'تشغيل',
+                            playing ? QuranAudio.handler.pause : QuranAudio.handler.play),
+                        control(Icons.skip_next, 'التالي', player.hasNext ? QuranAudio.handler.skipToNext : null),
+                        control(Icons.close, 'إيقاف التلاوة وإغلاق المشغل', QuranAudio.stop),
+                      ],
+                    )),
+                  ]),
+                ]),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class PlaybackSeekBar extends StatefulWidget {
+  const PlaybackSeekBar({super.key});
+  @override
+  State<PlaybackSeekBar> createState() => _PlaybackSeekBarState();
+}
+
+class _PlaybackSeekBarState extends State<PlaybackSeekBar> {
+  double? drag;
+  String stamp(Duration d) =>
+      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final player = QuranAudio.player;
+    return StreamBuilder<Duration?>(
+      stream: player.durationStream,
+      initialData: player.duration,
+      builder: (context, duration) {
+        final total = duration.data ?? Duration.zero;
+        return StreamBuilder<Duration>(
+          stream: player.positionStream,
+          initialData: player.position,
+          builder: (context, position) {
+            final max = total.inMilliseconds.toDouble();
+            final value = (drag ?? (position.data ?? Duration.zero).inMilliseconds.toDouble())
+                .clamp(0.0, max).toDouble();
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(children: [
+                Text(stamp(Duration(milliseconds: value.toInt())), style: const TextStyle(fontSize: 12)),
+                Expanded(child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(trackHeight: 3),
+                  child: Slider(
+                    value: value,
+                    max: max > 0 ? max : 1.0,
+                    onChanged: max > 0 ? (v) => setState(() => drag = v) : null,
+                    onChangeEnd: max > 0 ? (v) async {
+                      try {
+                        await QuranAudio.handler.seek(Duration(milliseconds: v.toInt()));
+                      } finally {
+                        if (mounted) setState(() => drag = null);
+                      }
+                    } : null,
+                  ),
+                )),
+                Text(stamp(total), style: const TextStyle(fontSize: 12)),
+              ]),
+            );
+          },
+        );
+      },
+    );
   }
 }

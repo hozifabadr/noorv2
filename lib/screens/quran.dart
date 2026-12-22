@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 
 import '../data/mushaf.dart';
 import '../data/repository.dart';
@@ -411,34 +412,151 @@ class DigitalMushafPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Loader<List<Surah>>(
     future: Repository.quran,
-    builder: (quran) => ValueListenableBuilder<double>(
-      valueListenable: Settings.fontSize,
-      builder: (context, size, _) {
-        final start = index.pages[page - 1];
-        final end = page < MushafIndex.pageCount ? index.pages[page] : (115, 1);
-        final colors = Theme.of(context).colorScheme;
-        return ListView(padding: const EdgeInsets.all(18), children: [
-          for (final surah in quran.where((s) => s.id >= start.$1 && s.id <= end.$1))
-            if (surah.id < end.$1 || end.$2 > 1) ...[
-              if (surah.id != start.$1 || start.$2 == 1) ...[
-                Container(padding: const EdgeInsets.all(12), margin: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(border: Border.all(color: colors.primary), borderRadius: BorderRadius.circular(16)),
-                  child: Text('سورة ${surah.name}', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 30, color: colors.primary))),
-                if (surah.id != 1 && surah.id != 9)
-                  const Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 25)),
-              ],
-              Wrap(alignment: WrapAlignment.center, children: [
-                for (int a = surah.id == start.$1 ? start.$2 : 1;
-                    a <= surah.verses.length && (surah.id != end.$1 || a < end.$2); a++)
-                  InkWell(onTap: () => showVerse(context, surah, a),
-                    child: Text('${surah.verses[a - 1]} ۞${arabicNumber(a)} ', textAlign: TextAlign.center,
-                      style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 2.1))),
-              ]),
-            ],
-          const SizedBox(height: 16),
-          Text('اضغط على الآية لعرض تفسيرها', textAlign: TextAlign.center, style: TextStyle(color: colors.primary)),
-        ]);
-      },
+    builder: (quran) => ValueListenableBuilder<bool>(
+      valueListenable: Settings.nightMushaf,
+      builder: (context, nightEnabled, _) => ValueListenableBuilder<double>(
+        valueListenable: Settings.fontSize,
+        builder: (context, size, _) {
+          final sections = index.sectionsForPage(quran, page);
+          final dark = Theme.of(context).brightness == Brightness.dark && nightEnabled;
+          final paper = dark ? const Color(0xFF162920) : const Color(0xFFFFF8E7);
+          final ink = dark ? const Color(0xFFF4E8CF) : const Color(0xFF191E17);
+          final ornament = dark ? const Color(0xFFB7AE7C) : const Color(0xFF897036);
+          final banner = dark ? const Color(0xFF263D30) : const Color(0xFFE9E8D3);
+          return LayoutBuilder(builder: (context, viewport) {
+            return SingleChildScrollView(
+              key: PageStorageKey('mushaf-$page'),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              child: Center(child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 650, minHeight: (viewport.maxHeight - 14).clamp(0.0, double.infinity).toDouble()),
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: paper,
+                    border: Border.all(color: ornament, width: 1.6),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: ornament, width: 0.8),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                          Text(sections.first.surah.name, style: TextStyle(color: ornament, fontFamily: 'AmiriQuran', fontSize: 19)),
+                          Text('الجزء ${arabicNumber(index.juzForPage(page))}', style: TextStyle(color: ornament, fontFamily: 'AmiriQuran', fontSize: 19)),
+                        ]),
+                        Divider(height: 12, color: ornament),
+                        for (final section in sections) ...[
+                          if (section.first == 1) ...[
+                            Container(
+                              margin: const EdgeInsets.symmetric(vertical: 7),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: banner,
+                                border: Border.all(color: ornament),
+                                borderRadius: BorderRadius.circular(22),
+                              ),
+                              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                Text('❖', style: TextStyle(color: ornament, fontSize: 15)),
+                                Expanded(child: Text('سورة ${section.surah.name}', textAlign: TextAlign.center,
+                                  style: TextStyle(fontFamily: 'AmiriQuran', color: ink, fontSize: 27, height: 1.8))),
+                                Text('❖', style: TextStyle(color: ornament, fontSize: 15)),
+                              ]),
+                            ),
+                            if (section.surah.id != 1 && section.surah.id != 9)
+                              Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', textAlign: TextAlign.center,
+                                style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 1.9, color: ink)),
+                          ],
+                          _ConnectedVerses(
+                            key: ValueKey((page, section.surah.id)),
+                            surah: section.surah,
+                            first: section.first,
+                            last: section.last,
+                            fontSize: size,
+                            ink: ink,
+                            ornament: ornament,
+                            onTap: (ayah) => showVerse(context, section.surah, ayah),
+                            centered: page <= 2,
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        Row(children: [
+                          Expanded(child: Divider(color: ornament)),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text('﴿${arabicNumber(page)}﴾', style: TextStyle(color: ornament, fontFamily: 'AmiriQuran', fontSize: 20)),
+                          ),
+                          Expanded(child: Divider(color: ornament)),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ),
+              )),
+            );
+          });
+        },
+      ),
     ),
+  );
+}
+
+/// Inline spans let words flow naturally across the whole line rather than
+/// wrapping each verse as a separate block. The original verse string is kept.
+class _ConnectedVerses extends StatefulWidget {
+  const _ConnectedVerses({
+    super.key, required this.surah, required this.first, required this.last,
+    required this.fontSize, required this.ink, required this.ornament,
+    required this.onTap, required this.centered,
+  });
+  final Surah surah;
+  final int first, last;
+  final double fontSize;
+  final Color ink, ornament;
+  final ValueChanged<int> onTap;
+  final bool centered;
+
+  @override
+  State<_ConnectedVerses> createState() => _ConnectedVersesState();
+}
+
+class _ConnectedVersesState extends State<_ConnectedVerses> {
+  final Map<int, TapGestureRecognizer> _taps = {};
+
+  TapGestureRecognizer _tap(int ayah) => _taps.putIfAbsent(
+    ayah, () => TapGestureRecognizer()..onTap = () => widget.onTap(ayah),
+  );
+
+  @override
+  void dispose() {
+    for (final tap in _taps.values) {
+      tap.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      style: TextStyle(
+        fontFamily: 'AmiriQuran', fontSize: widget.fontSize,
+        height: 1.95, color: widget.ink,
+      ),
+      children: [
+        for (var ayah = widget.first; ayah <= widget.last; ayah++) ...[
+          TextSpan(text: widget.surah.verses[ayah - 1], recognizer: _tap(ayah)),
+          TextSpan(text: ' ۝${arabicNumber(ayah)} ', recognizer: _tap(ayah),
+            style: TextStyle(color: widget.ornament)),
+        ],
+      ],
+    ),
+    textDirection: TextDirection.rtl,
+    textAlign: widget.centered ? TextAlign.center : TextAlign.justify,
+    textWidthBasis: TextWidthBasis.parent,
   );
 }

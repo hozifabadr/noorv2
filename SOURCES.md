@@ -1,5 +1,7 @@
 # مصادر المحتوى
 
+ملاحظة: صور مصحف المدينة كانت في الإصدار القديم فقط؛ الإصدار الحالي يعرض النص الرقمي المحفوظ وفهرس الصفحات.
+
 ## المصحف الشريف
 - مجمع الملك فهد لطباعة المصحف الشريف، مصحف المدينة النبوية برواية حفص عن عاصم،
   النسخة الرقمية 1441هـ: https://qurancomplex.gov.sa/mushaf-printing
@@ -51,3 +53,31 @@
 ## الحسابات المحلية
 - adhan_dart (مواقيت الصلاة)، hijri (تقويم أم القرى)، timezone (المناطق الزمنية).
 - لوجو نور مرسوم خصيصًا لهذا المشروع.
+
+
+## التسجيلات الإضافية المضمَّنة (1.4)
+
+- مكة — علي بن أحمد ملا: https://ar.assabile.com/adhan-call-prayer/makkah
+  https://media.assabile.com/assabile/adhan_3435370/54944191e2e2.mp3
+- أذان منسوب للشيخ سيد النقشبندي — أرشيف المجموعة:
+  https://duaa-mp3.blogspot.com/2019/07/blog-post_25.html
+  https://archive.org/download/Sama3almelouk_yahoo_20160525/%D8%A7%D9%84%D8%A7%D8%B0%D8%A7%D9%86.MP3
+  وتوثيق وجود تسجيل أذان له في إذاعة القرآن الكريم:
+  https://misrquran.gov.eg/audio-details/ae587b62-9cdb-4ced-9808-3d44ebea3b71
+  النسبة اعتمدت على تسمية المصدر الأرشيفي، لا على التحقق البيومتري من الصوت.
+- محمد رفعت: https://www.ashefaa.com/play-14332.html
+  https://www.ashefaa.com/ruqia/Azan/7.mp3
+- من صفحة أذان مصر https://ar.assabile.com/adhan-call-prayer/egypt:
+  - المنشاوي: https://media.assabile.com/assabile/adhan_3435370/5771e6a59f2b.mp3
+  - البنا: https://media.assabile.com/assabile/adhan_3435370/48f9d6984758.mp3
+  - عبد الباسط: https://media.assabile.com/assabile/adhan_3435370/02f1bec971bb.mp3
+  - الحصري: https://media.assabile.com/assabile/adhan_3435370/cdb24a4bd658.mp3
+
+## الابتهالات والمدائح
+
+24 تسجيلًا من قوائم منشورة منسوبة إلى سيد النقشبندي، محمد عمران، نصر الدين
+طوبار وطه الفشني. ملف assets/data/devotional.json يحتفظ برابط التسجيل المباشر
+ورابط الصفحة المرجعية لكل عنصر؛ تمت مراجعة استجابة الروابط ووجود ترويسة MP3.
+لا تُدمج تلك التسجيلات داخل ملف التطبيق: تُبث أو تُحفظ محليًا عند طلب التحميل.
+توفر التسجيلات للتنزيل لا يثبت الإذن بإعادة توزيعها. تحقق من حقوق التسجيلات
+قبل النشر أو التوزيع العام، خصوصًا ملفات الأذان المضمَّنة.

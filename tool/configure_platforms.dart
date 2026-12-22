@@ -43,7 +43,10 @@ void _android() {
     'android:name=".MainActivity"',
     'android:name="com.ryanheise.audioservice.AudioServiceActivity"',
   );
-  s = s.replaceFirst('android:label="noor"', 'android:label="نور"');
+  s = s.replaceFirstMapped(
+    RegExp(r'(<application\b[^>]*android:label=")[^"]*"'),
+    (m) => '${m[1]}نُور"',
+  );
   if (!s.contains('com.ryanheise.audioservice.AudioService"')) {
     s = s.replaceFirst('</application>', '''
       <service android:name="com.ryanheise.audioservice.AudioService"
@@ -54,11 +57,13 @@ void _android() {
           <action android:name="android.media.browse.MediaBrowserService"/>
         </intent-filter>
       </service>
+    </application>''');
+  }
+  if (!s.contains('com.ryanheise.audioservice.MediaButtonReceiver"')) {
+    s = s.replaceFirst('</application>', '''
       <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true" tools:ignore="Instantiatable">
-        <intent-filter>
-          <action android:name="android.intent.action.MEDIA_BUTTON"/>
-        </intent-filter>
+          android:exported="true" tools:ignore="Instantiatable">
+        <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter>
       </receiver>
     </application>''');
   }
@@ -77,6 +82,11 @@ void _android() {
     } else {
       tag = tag.replaceFirst(RegExp(r'android:foregroundServiceType="[^"]*"'), 'android:foregroundServiceType="mediaPlayback"');
     }
+    if (!tag.contains('android:exported=')) {
+      tag = tag.replaceFirst('>', ' android:exported="true">');
+    } else {
+      tag = tag.replaceFirst(RegExp(r'android:exported="[^"]*"'), 'android:exported="true"');
+    }
     return tag;
   });
   if (!s.contains('ScheduledNotificationReceiver')) {
@@ -94,6 +104,17 @@ void _android() {
       </receiver>
     </application>''');
   }
+  // Fail early in CI rather than silently packaging an app without media controls.
+  for (final required in [
+    'com.ryanheise.audioservice.AudioServiceActivity',
+    'com.ryanheise.audioservice.AudioService"',
+    'com.ryanheise.audioservice.MediaButtonReceiver',
+    'android.media.browse.MediaBrowserService',
+    'android.intent.action.MEDIA_BUTTON',
+    'android:foregroundServiceType="mediaPlayback"',
+  ]) {
+    if (!s.contains(required)) throw StateError('Android media configuration missing: $required');
+  }
   file.writeAsStringSync(s);
 
   final resources = Directory('android/app/src/main/res/raw')
@@ -102,6 +123,15 @@ void _android() {
       .copySync('${resources.path}/madinah_adhan.mp3');
   File('assets/audio/madinah_fajr.mp3')
       .copySync('${resources.path}/madinah_fajr.mp3');
+  final rawNames = <String>['madinah_adhan', 'madinah_fajr'];
+  for (final id in ['makkah', 'naqshbandi', 'rifaat', 'minshawi', 'banna', 'abdulbasit', 'husary']) {
+    final mp3 = File('assets/audio/${id}_adhan.mp3');
+    final caf = File('assets/audio/${id}_alert.caf');
+    if (mp3.existsSync() && caf.existsSync()) {
+      mp3.copySync('${resources.path}/${id}_adhan.mp3');
+      rawNames.add('${id}_adhan');
+    }
+  }
   final drawable = Directory('android/app/src/main/res/drawable')
     ..createSync(recursive: true);
   File('${drawable.path}/ic_notification.xml').writeAsStringSync('''
@@ -115,7 +145,7 @@ void _android() {
   // Keep the icon and notification sound when building release with R8.
   File('${resources.path}/noor_keep.xml').writeAsStringSync('''
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notification,@raw/madinah_adhan,@raw/madinah_fajr" />
+    tools:keep="@drawable/ic_notification,${rawNames.map((name) => '@raw/$name').join(',')}" />
 ''');
 
   final kts = File('android/app/build.gradle.kts');
@@ -177,7 +207,12 @@ void _ios() {
       '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>لحساب أوقات الصلاة واتجاه القبلة على جهازك.</string>\n',
     );
   }
-  s = s.replaceFirst('<string>Noor</string>', '<string>نور</string>');
+  final displayName = RegExp(r'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)');
+  if (displayName.hasMatch(s)) {
+    s = s.replaceFirstMapped(displayName, (m) => '${m[1]}نُور${m[2]}');
+  } else {
+    add('\t<key>CFBundleDisplayName</key>\n\t<string>نُور</string>\n');
+  }
   file.writeAsStringSync(s);
 
   final swift = File('ios/Runner/AppDelegate.swift');

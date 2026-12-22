@@ -1,32 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:audio_service/audio_service.dart';
 
 import 'screens/splash.dart';
 import 'theme/noor_theme.dart';
 import 'services/settings.dart';
 import 'services/audio.dart';
+import 'services/adhan.dart';
+import 'services/downloads.dart';
 import 'services/daily_store.dart';
 import 'services/prayer.dart';
 import 'services/reminders.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.sadaqa.noor.audio',
-    androidNotificationChannelName: 'تلاوة القرآن',
-    androidNotificationChannelDescription: 'التحكم في التلاوة أثناء استخدام الهاتف أو قفل الشاشة',
-    androidNotificationIcon: 'drawable/ic_notification',
-    androidNotificationOngoing: true,
-    androidStopForegroundOnPause: false,
-    notificationColor: NoorTheme.seed,
-    artDownscaleWidth: 256,
-    artDownscaleHeight: 256,
+  QuranAudio.handler = await AudioService.init<NoorAudioHandler>(
+    builder: () => NoorAudioHandler(QuranAudio.player),
+    config: AudioServiceConfig(
+      androidNotificationChannelId: 'com.sadaqa.noor.audio.playback',
+      androidNotificationChannelName: 'مشغل نور للقرآن',
+      androidNotificationChannelDescription: 'التحكم في التلاوة من شاشة القفل والإشعارات',
+      androidNotificationIcon: 'drawable/ic_notification',
+      androidNotificationOngoing: false,
+      androidStopForegroundOnPause: false,
+      notificationColor: NoorTheme.seed,
+      artDownscaleWidth: 256,
+      artDownscaleHeight: 256,
+    ),
   );
   await QuranAudio.prepare();
   await Settings.init();
   await DailyStore.instance.init();
   await PrayerPreferences.instance.init();
+  await AdhanVoice.init();
+  await QuranDownloads.instance.init();
   await Reminders.instance.init();
   if (PrayerPreferences.instance.enabled) Reminders.instance.refresh();
   runApp(const NoorApp());
@@ -43,7 +50,7 @@ class NoorApp extends StatelessWidget {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: Settings.themeMode,
       builder: (context, mode, _) => MaterialApp(
-        title: 'نور',
+        title: 'نُور',
         debugShowCheckedModeBanner: false,
         theme: _light,
         darkTheme: _dark,

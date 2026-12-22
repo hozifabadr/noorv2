@@ -82,6 +82,11 @@ class PrayerPreferences extends ChangeNotifier {
 
   bool get enabled => _prefs.getBool('remindersEnabled') ?? false;
   bool get prayers => _prefs.getBool('reminderPrayers') ?? true;
+  String get adhanVoiceId => _prefs.getString('adhanVoiceId') ?? 'madinah';
+  Future<void> setAdhanVoice(String id) async {
+    await _prefs.setString('adhanVoiceId', id);
+    notifyListeners();
+  }
   bool get adhan => _prefs.getBool('reminderAdhan') ?? true;
   bool get adhkar => _prefs.getBool('reminderAdhkar') ?? true;
   bool get monThu => _prefs.getBool('reminderMonThu') ?? true;

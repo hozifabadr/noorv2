@@ -1,7 +1,7 @@
 name: noor
 description: تطبيق قرآن وأذكار وتعلم الدين - صدقة جارية
 publish_to: none
-version: 1.2.0+3
+version: 1.4.0+5
 
 environment:
   sdk: ^3.6.0
@@ -12,8 +12,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http: ^1.2.0
+  crypto: ^3.0.8
   just_audio: ^0.10.5
-  just_audio_background: ^0.0.1-beta.17
+  audio_service: ^0.18.19
   audio_session: ^0.2.4
   scrollable_positioned_list: ^0.3.8
   shared_preferences: ^2.3.0

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'home.dart';
+import '../theme/noor_wordmark.dart';
 
 class NoorSplash extends StatefulWidget {
   const NoorSplash({super.key});
@@ -84,28 +85,19 @@ class _NoorSplashState extends State<NoorSplash>
                         borderRadius: BorderRadius.circular(36),
                         child: Image.asset(
                           'assets/branding/noor_icon.png',
-                          width: 156,
-                          height: 156,
+                          width: 136,
+                          height: 136,
                           semanticLabel: 'شعار نور',
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 6),
                   ClipRect(
                     clipper: _ArabicReveal(reveal),
                     child: const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        'نُــور',
-                        textDirection: TextDirection.rtl,
-                        style: TextStyle(
-                          fontFamily: 'AmiriQuran',
-                          fontSize: 100,
-                          height: 1.9,
-                          color: Color(0xFFF7E3A5),
-                        ),
-                      ),
+                      child: NoorWordmark(size: 82, color: Color(0xFFF7E3A5)),
                     ),
                   ),
                   Opacity(opacity: reveal, child: const Text('✦  القرآن الكريم والأذكار  ✦', style: TextStyle(color: Color(0xFFF7E3A5), fontSize: 15))),

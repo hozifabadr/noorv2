@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:audio_service/audio_service.dart';
+import 'reminders.dart';
+import 'downloads.dart';
 
 enum RecitationType {
   murattal('ترتيل'),
@@ -73,12 +75,14 @@ class Reciter {
 class QuranAudio {
   // Single player for the entire process, including background controls.
   static final player = AudioPlayer();
+  static late final NoorAudioHandler handler;
+  static Future<void> stop() => handler.stop();
   static Uri? _artwork;
 
   /// Configure media playback (including interruption handling) rather than
   /// phone-call audio. The app logo is local, so notification art needs no web request.
   static Future<void> prepare() async {
-    // Force the sole player to be created after JustAudioBackground.init.
+    // Force the sole player to be created during AudioService.init.
     final audioPlayer = player;
     try {
       final session = await AudioSession.instance;
@@ -146,22 +150,132 @@ class QuranAudio {
     int surah,
     Map<int, String> names,
   ) async {
-    final index = reciter.surahs.indexOf(surah);
-    if (index < 0) throw ArgumentError.value(surah);
-    await player.setAudioSources([
-      for (final id in reciter.surahs)
-        AudioSource.uri(
-          reciter.urlFor(id),
-          tag: MediaItem(
-            id: reciter.urlFor(id).toString(),
-            title: 'سورة ${names[id] ?? id}',
-            album: 'القرآن الكريم • نور',
-            artUri: _artwork,
-            artist:
-                '${reciter.name} · ${reciter.type?.label ?? reciter.moshaf}',
-          ),
-        ),
-    ], initialIndex: index);
+    if (!reciter.surahs.contains(surah)) throw ArgumentError.value(surah);
+    final downloads = QuranDownloads.instance;
+    await downloads.init();
+    await Reminders.instance.requestMediaPermissionOnce();
+    // Starting a saved recording makes a local-only playlist, so the audio
+    // engine cannot try to preload or advance to an unsaved remote recording.
+    final offline = downloads.isDownloaded(reciter.urlFor(surah));
+    final ids = offline
+        ? reciter.surahs.where((id) => downloads.isDownloaded(reciter.urlFor(id))).toList()
+        : reciter.surahs;
+    final sources = <AudioSource>[];
+    for (final id in ids) {
+      final remote = reciter.urlFor(id);
+      final file = downloads.localFile(remote);
+      final tag = MediaItem(
+        id: remote.toString(),
+        title: 'سورة ${names[id] ?? id}',
+        album: 'القرآن الكريم • نور',
+        artUri: _artwork,
+        artist: '${reciter.name} · ${reciter.type?.label ?? reciter.moshaf}',
+      );
+      sources.add(file == null
+          ? AudioSource.uri(remote, tag: tag)
+          : AudioSource.file(file.path, tag: tag));
+    }
+    await player.setAudioSources(sources, initialIndex: ids.indexOf(surah));
+    await handler.play();
+  }
+}
+
+// Publish a single media session shared by the phone UI, notification and
+// lock screen. The player has no dependency on a screen's lifecycle.
+class NoorAudioHandler extends BaseAudioHandler {
+  NoorAudioHandler(this.player) {
+    player.sequenceStateStream.listen((_) => _updateMedia());
+    player.durationStream.listen((_) => _updateMedia());
+    player.playbackEventStream.listen((_) => _publish(), onError: (Object error, StackTrace stack) {
+      debugPrint('Playback event: $error');
+      _publish();
+    });
+    player.playerStateStream.listen((_) => _publish());
+  }
+
+  final AudioPlayer player;
+
+  void _updateMedia() {
+    final state = player.sequenceState;
+    final items = state.sequence.map((s) => s.tag).whereType<MediaItem>().toList();
+    queue.add(items);
+    final tag = state.currentSource?.tag;
+    final duration = player.duration;
+    if (tag is MediaItem) {
+      mediaItem.add(duration == null ? tag : tag.copyWith(duration: duration));
+    } else {
+      mediaItem.add(null);
+    }
+    _publish();
+  }
+
+  void _publish() {
+    final processing = player.processingState;
+    final active = processing != ProcessingState.idle;
+    final playing = active && player.playing && processing != ProcessingState.completed;
+    final controls = <MediaControl>[
+      if (player.hasPrevious) MediaControl.skipToPrevious,
+      playing ? MediaControl.pause : MediaControl.play,
+      if (player.hasNext) MediaControl.skipToNext,
+      MediaControl.stop,
+    ];
+    playbackState.add(PlaybackState(
+      processingState: switch (processing) {
+        ProcessingState.idle => AudioProcessingState.idle,
+        ProcessingState.loading => AudioProcessingState.loading,
+        ProcessingState.buffering => AudioProcessingState.buffering,
+        ProcessingState.ready => AudioProcessingState.ready,
+        ProcessingState.completed => AudioProcessingState.completed,
+      },
+      playing: playing,
+      controls: active ? controls : const [],
+      androidCompactActionIndices: active ? [
+        for (var i = 0; i < controls.length && i < 3; i++) i,
+      ] : const [],
+      systemActions: active ? const {MediaAction.seek} : const {},
+      updatePosition: player.position,
+      bufferedPosition: player.bufferedPosition,
+      speed: player.speed,
+      queueIndex: player.currentIndex,
+    ));
+  }
+
+  @override
+  Future<void> play() async {
+    if (player.processingState == ProcessingState.completed) {
+      await player.seek(Duration.zero);
+    }
     await player.play();
+  }
+
+  @override
+  Future<void> pause() => player.pause();
+
+  @override
+  Future<void> seek(Duration position) => player.seek(position);
+
+  @override
+  Future<void> skipToNext() async {
+    if (player.hasNext) await player.seekToNext();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (player.hasPrevious) await player.seekToPrevious();
+  }
+
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    if (index >= 0 && index < player.sequenceState.sequence.length) {
+      await player.seek(Duration.zero, index: index);
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    await player.stop();
+    mediaItem.add(null);
+    playbackState.add(PlaybackState(processingState: AudioProcessingState.idle));
+    await super.stop();
   }
 }

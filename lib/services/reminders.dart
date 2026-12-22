@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'prayer.dart';
+import 'adhan.dart';
 
 class Reminders extends ChangeNotifier {
   Reminders._();
@@ -30,7 +31,10 @@ class Reminders extends ChangeNotifier {
         final library = await getLibraryDirectory();
         final dir = Directory('${library.path}/Sounds');
         await dir.create(recursive: true);
-        for (final name in ['madinah_alert.caf', 'madinah_fajr_alert.caf']) {
+        for (final name in [
+          'madinah_fajr_alert.caf',
+          ...AdhanVoice.installedVoices.map((v) => v.caf),
+        ]) {
           final data = await rootBundle.load('assets/audio/$name');
           await File('${dir.path}/$name').writeAsBytes(
             data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
@@ -59,6 +63,18 @@ class Reminders extends ChangeNotifier {
     final zone = tz.getLocation(name);
     tz.setLocalLocation(zone);
     zoneName = name;
+  }
+
+  bool _mediaPermissionAsked = false;
+  Future<void> requestMediaPermissionOnce() async {
+    if (_mediaPermissionAsked || !Platform.isAndroid || !available) return;
+    _mediaPermissionAsked = true;
+    try {
+      await _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+    } catch (e) {
+      debugPrint('Media notification permission: $e');
+    }
   }
 
   Future<bool> requestPermissions() async {
@@ -138,15 +154,16 @@ class Reminders extends ChangeNotifier {
         if (Platform.isIOS && id - _idStart >= 60) return;
         if (!date.isAfter(tz.TZDateTime.now(date.location))) return;
         final sound = prayer && pref.adhan;
+        final voice = fajr ? AdhanVoice.fajr : AdhanVoice.selected(pref.adhanVoiceId);
         final details = NotificationDetails(
           android: AndroidNotificationDetails(
             sound
-                ? (fajr ? 'noor_fajr_v1' : 'noor_adhan_v1')
+                ? 'noor_adhan_${voice.id}_v2'
                 : prayer
                 ? 'noor_prayers'
                 : 'noor_reminders',
             sound
-                ? (fajr ? 'أذان الفجر من المدينة' : 'أذان المدينة')
+                ? voice.name
                 : prayer
                 ? 'الصلاة'
                 : 'تذكيرات نور',
@@ -157,7 +174,7 @@ class Reminders extends ChangeNotifier {
             priority: Priority.high,
             sound: sound
                 ? RawResourceAndroidNotificationSound(
-                    fajr ? 'madinah_fajr' : 'madinah_adhan',
+                    voice.rawName,
                   )
                 : null,
             playSound: true,
@@ -167,7 +184,7 @@ class Reminders extends ChangeNotifier {
             presentAlert: true,
             presentSound: true,
             sound: sound
-                ? (fajr ? 'madinah_fajr_alert.caf' : 'madinah_alert.caf')
+                ? voice.caf
                 : null,
           ),
         );

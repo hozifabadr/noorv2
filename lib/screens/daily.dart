@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/adhan.dart';
+import 'listen.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../data/mushaf.dart';
@@ -18,6 +21,7 @@ import '../services/settings.dart';
 import 'adhkar.dart';
 import 'appearance.dart';
 import '../theme/noor_theme.dart';
+import '../theme/noor_wordmark.dart';
 import 'common.dart';
 import 'learn.dart';
 import 'quran.dart';
@@ -75,7 +79,7 @@ class _DailyScreenState extends State<DailyScreen> {
           children: [
             Image.asset('assets/branding/noor_icon.png', width: 34, height: 34),
             const SizedBox(width: 10),
-            const Text('نور'),
+            const NoorWordmark(size: 25),
           ],
         ),
         actions: [
@@ -783,30 +787,61 @@ class _ReminderScreenState extends State<ReminderScreen> {
         onTap: busy ? null : () => _time(key, minutes),
       );
 
-  Future<void> _previewAdhan() async {
+  Future<void> _previewAdhan(AdhanVoice voice) async {
     try {
-      await QuranAudio.player.setAudioSource(
-        AudioSource.asset(
-          'assets/audio/madinah_adhan.mp3',
-          tag: const MediaItem(
-            id: 'adhan-madinah',
-            title: 'أذان المدينة',
-            artist: 'عصام بخاري',
-          ),
-        ),
-      );
-      await QuranAudio.player.play();
+      if (!voice.hasMp3) {
+        final opened = await launchUrl(Uri.parse(voice.source), mode: LaunchMode.externalApplication);
+        if (!opened) throw StateError('تعذر فتح مصدر الصوت');
+        return;
+      }
+      await reminders.requestMediaPermissionOnce();
+      await QuranAudio.player.setAudioSource(AudioSource.asset(
+        voice.mp3,
+        tag: MediaItem(id: 'adhan-${voice.id}', title: voice.name, artist: voice.artist, album: 'نُور'),
+      ));
+      await QuranAudio.handler.play();
     } catch (_) {
-      if (mounted)
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تعذر تشغيل الأذان')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تشغيل الأذان أو فتح المصدر')),
+      );
     }
+  }
+
+  Widget _voiceTile(AdhanVoice voice, {bool fajr = false}) {
+    final selected = AdhanVoice.selected(prefs.adhanVoiceId).id == voice.id;
+    return ListTile(
+      leading: fajr ? const Icon(Icons.dark_mode_outlined) : voice.installed
+          ? Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked)
+          : const Icon(Icons.cloud_download_outlined),
+      title: Text(voice.name),
+      subtitle: Text(fajr ? 'صوت الفجر المخصص' : voice.installed
+          ? (selected ? 'صوت التنبيه المحدد' : 'متاح بدون إنترنت')
+          : 'استماع من المصدر • يلزم ملف الصوت لتعيينه للتنبيهات'),
+      onTap: !fajr && voice.installed && !busy
+          ? () => _run(() => prefs.setAdhanVoice(voice.id))
+          : null,
+      trailing: StreamBuilder<PlayerState>(
+        stream: QuranAudio.player.playerStateStream,
+        initialData: QuranAudio.player.playerState,
+        builder: (context, snap) {
+          final active = QuranAudio.player.sequenceState.currentSource?.tag;
+          final playing = active is MediaItem && active.id == 'adhan-${voice.id}' &&
+            QuranAudio.player.playing && QuranAudio.player.processingState != ProcessingState.completed;
+          return IconButton(
+            tooltip: playing ? 'إيقاف' : voice.hasMp3 ? 'استمع' : 'فتح مصدر التسجيل',
+            icon: Icon(playing ? Icons.stop : voice.hasMp3 ? Icons.play_arrow : Icons.open_in_new),
+            onPressed: playing ? QuranAudio.stop : () => _previewAdhan(voice),
+          );
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('الصلاة والتنبيهات')),
+      bottomNavigationBar: const SafeArea(child: MiniPlayer()),
       body: AnimatedBuilder(
         animation: Listenable.merge([prefs, reminders]),
         builder: (context, _) => ListView(
@@ -889,31 +924,16 @@ class _ReminderScreenState extends State<ReminderScreen> {
               const Text('قد يتأخر الإشعار حسب أذونات النظام وتوفير البطارية.'),
             _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
             _switch(
-              'صوت أذان المدينة عند الصلاة',
+              'صوت الأذان عند الصلاة',
               'reminderAdhan',
               prefs.adhan,
             ),
-            ListTile(
-              title: const Text('استمع إلى الأذان'),
-              subtitle: const Text(
-                'تسجيل محفوظ داخل التطبيق • قد يقتصر صوت الإشعار حسب نظام الهاتف',
-              ),
-              leading: const Icon(Icons.volume_up),
-              trailing: StreamBuilder<PlayerState>(
-                stream: QuranAudio.player.playerStateStream,
-                builder: (context, _) {
-                  final active =
-                      QuranAudio.player.sequenceState.currentSource?.tag;
-                  final playing = active is MediaItem &&
-                      active.id == 'adhan-madinah' &&
-                      QuranAudio.player.playing;
-                  return IconButton(
-                    icon: Icon(playing ? Icons.stop : Icons.play_arrow),
-                    onPressed: playing ? QuranAudio.player.stop : _previewAdhan,
-                  );
-                },
-              ),
-            ),
+            const SizedBox(height: 12),
+            Text('اختر صوت الأذان', style: Theme.of(context).textTheme.titleLarge),
+            const Text('الأصوات المتوفرة محليًا تُستخدم لتنبيه الصلاة دون إنترنت. أذان الفجر له تسجيل منفصل.'),
+            for (final voice in AdhanVoice.voices) _voiceTile(voice),
+            _voiceTile(AdhanVoice.fajr, fajr: true),
+            const Divider(),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[
               _timeTile(

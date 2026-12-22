@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'repository.dart';
 
 /// Page starts for the 604-page Hafs Madinah Mushaf (Tanzil metadata).
 class MushafIndex {
@@ -47,6 +48,28 @@ class MushafIndex {
     return pageFor(start.$1, start.$2);
   }
 
-  static String imagePath(int page) =>
-      'assets/mushaf/${page.toString().padLeft(3, '0')}.webp';
+  /// Exact verse ranges within one indexed page, inclusive of both ends.
+  List<({Surah surah, int first, int last})> sectionsForPage(
+    List<Surah> quran, int page,
+  ) {
+    RangeError.checkValueInInterval(page, 1, pageCount, 'page');
+    final start = pages[page - 1];
+    final end = page < pageCount ? pages[page] : (115, 1);
+    return [
+      for (final surah in quran)
+        if (surah.id >= start.$1 && surah.id <= end.$1 &&
+            (surah.id < end.$1 || end.$2 > 1))
+          (
+            surah: surah,
+            first: surah.id == start.$1 ? start.$2 : 1,
+            last: surah.id == end.$1 ? end.$2 - 1 : surah.verses.length,
+          ),
+    ];
+  }
+
+  int juzForPage(int page) {
+    final entry = pages[page - 1];
+    final value = entry.$1 * 1000 + entry.$2;
+    return juz.lastIndexWhere((j) => j.$1 * 1000 + j.$2 <= value) + 1;
+  }
 }
