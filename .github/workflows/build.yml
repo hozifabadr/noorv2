@@ -1,5 +1,5 @@
 
-name: Build Noor APK
+name: Build Noor - Android & iOS
 
 on:
   push:
@@ -10,47 +10,86 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  android:
+    name: Build Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
-      - name: Checkout project
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Flutter
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.4'
           channel: stable
           cache: true
 
-      - name: Generate Android platform
+      - name: Generate Android and iOS platforms
         run: |
-          if [ ! -d android ]; then
-            flutter create --no-pub --project-name noor --org com.sadaqa --platforms=android .
-          fi
+          flutter create --no-pub --project-name noor --org com.sadaqa --platforms=android,ios .
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Configure Android
+      - name: Configure platforms and icons
         run: |
           dart run tool/configure_platforms.dart
           dart run flutter_launcher_icons
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build Android APK
+        run: flutter build apk --release --no-pub
 
-      - name: Upload APK
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Noor-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: Build iOS App
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Generate Android and iOS platforms
+        run: |
+          flutter create --no-pub --project-name noor --org com.sadaqa --platforms=android,ios .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Configure platforms and icons
+        run: |
+          dart run tool/configure_platforms.dart
+          dart run flutter_launcher_icons
+
+      - name: Build iOS
+        run: flutter build ios --release --no-codesign --no-pub
+
+      - name: Upload iOS App
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noor-iOS-App
+          path: build/ios/iphoneos/Runner.app
           if-no-files-found: error
           retention-days: 14
