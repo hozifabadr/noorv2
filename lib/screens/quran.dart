@@ -8,7 +8,7 @@ import '../services/daily_store.dart';
 import 'tafsir.dart';
 import 'common.dart';
 import 'appearance.dart';
-import '../theme/noor_theme.dart';
+
 
 class QuranScreen extends StatefulWidget {
   const QuranScreen({super.key});
@@ -275,25 +275,7 @@ class _MushafReaderState extends State<MushafReader> {
       appBar: AppBar(
         title: Text('صفحة ${arabicNumber(_page)}'),
         actions: [
-          IconButton(
-            tooltip: 'تكبير الصفحة',
-            icon: const Icon(Icons.zoom_in),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (context) => Dialog.fullscreen(
-                child: Scaffold(
-                  appBar: AppBar(title: Text('صفحة ${arabicNumber(_page)}')),
-                  body: InteractiveViewer(
-                    minScale: 1,
-                    maxScale: 5,
-                    child: Center(
-                      child: MushafPageImage(page: _page),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const FontSizeButton(),
           IconButton(
             tooltip: 'تفسير آيات الصفحة',
             icon: const Icon(Icons.menu_book_outlined),
@@ -349,7 +331,8 @@ class _MushafReaderState extends State<MushafReader> {
                 setState(() => _page = i + 1);
                 Settings.saveMushafPage(i + 1);
               },
-              itemBuilder: (context, i) => MushafPageImage(
+              itemBuilder: (context, i) => DigitalMushafPage(
+                index: widget.index,
                 key: ValueKey(i),
                 page: i + 1,
               ),
@@ -399,48 +382,63 @@ class _MushafReaderState extends State<MushafReader> {
   }
 }
 
-/// The original page asset remains untouched. Night mode maps its luminance
-/// from cream ink to a deep green paper, including the magnified reader.
-class MushafPageImage extends StatelessWidget {
-  const MushafPageImage({super.key, required this.page});
+class DigitalMushafPage extends StatelessWidget {
+  const DigitalMushafPage({super.key, required this.index, required this.page});
+  final MushafIndex index;
   final int page;
 
-  static const nightFilter = ColorFilter.matrix(<double>[
-    -0.1759, -0.5918, -0.0597, 0, 231,
-    -0.1642, -0.5525, -0.0558, 0, 230,
-    -0.1559, -0.5244, -0.0529, 0, 215,
-    0, 0, 0, 1, 0,
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return ValueListenableBuilder<bool>(
-      valueListenable: Settings.nightMushaf,
-      builder: (context, enabled, _) {
-        final night = dark && enabled;
-        final image = Image.asset(
-          MushafIndex.imagePath(page),
-          fit: BoxFit.contain,
-          semanticLabel: 'صفحة ${arabicNumber(page)} من المصحف',
-          errorBuilder: (_, __, ___) => const ColoredBox(
-            color: Colors.white,
-            child: Center(child: Text(
-              'تعذر عرض الصفحة. تأكد من ملفات المصحف.',
-              style: TextStyle(color: Colors.black87),
-            )),
-          ),
-        );
-        return Container(
-          color: night ? NoorTheme.nightPaper
-              : Theme.of(context).scaffoldBackgroundColor,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          child: night
-              ? ColorFiltered(colorFilter: nightFilter, child: image)
-              : image,
-        );
-      },
+  void showVerse(BuildContext context, Surah surah, int ayah) {
+    showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (context) => SafeArea(child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .65,
+        child: Loader<List<List<TafsirEntry>>>(
+          future: TafsirRepository.data,
+          builder: (data) => ListView(padding: const EdgeInsets.all(24), children: [
+            Text('التفسير الميسر • ${surah.name} • ${arabicNumber(ayah)}', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            Text(surah.verses[ayah - 1], style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 30, height: 2)),
+            const Divider(),
+            Text(data[surah.id - 1][ayah - 1].text, style: const TextStyle(fontSize: 20, height: 1.8)),
+            if (data[surah.id - 1][ayah - 1].footnotes.isNotEmpty)
+              Text(data[surah.id - 1][ayah - 1].footnotes),
+          ]),
+        ),
+      )),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => Loader<List<Surah>>(
+    future: Repository.quran,
+    builder: (quran) => ValueListenableBuilder<double>(
+      valueListenable: Settings.fontSize,
+      builder: (context, size, _) {
+        final start = index.pages[page - 1];
+        final end = page < MushafIndex.pageCount ? index.pages[page] : (115, 1);
+        final colors = Theme.of(context).colorScheme;
+        return ListView(padding: const EdgeInsets.all(18), children: [
+          for (final surah in quran.where((s) => s.id >= start.$1 && s.id <= end.$1))
+            if (surah.id < end.$1 || end.$2 > 1) ...[
+              if (surah.id != start.$1 || start.$2 == 1) ...[
+                Container(padding: const EdgeInsets.all(12), margin: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(border: Border.all(color: colors.primary), borderRadius: BorderRadius.circular(16)),
+                  child: Text('سورة ${surah.name}', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 30, color: colors.primary))),
+                if (surah.id != 1 && surah.id != 9)
+                  const Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 25)),
+              ],
+              Wrap(alignment: WrapAlignment.center, children: [
+                for (int a = surah.id == start.$1 ? start.$2 : 1;
+                    a <= surah.verses.length && (surah.id != end.$1 || a < end.$2); a++)
+                  InkWell(onTap: () => showVerse(context, surah, a),
+                    child: Text('${surah.verses[a - 1]} ۞${arabicNumber(a)} ', textAlign: TextAlign.center,
+                      style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 2.1))),
+              ]),
+            ],
+          const SizedBox(height: 16),
+          Text('اضغط على الآية لعرض تفسيرها', textAlign: TextAlign.center, style: TextStyle(color: colors.primary)),
+        ]);
+      },
+    ),
+  );
 }

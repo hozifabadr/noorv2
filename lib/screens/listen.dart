@@ -22,6 +22,7 @@ class _ListenScreenState extends State<ListenScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('الاستماع للقرآن')),
+      bottomNavigationBar: const SafeArea(child: MiniPlayer()),
       body: Loader<List<Reciter>>(
         future: _reciters,
         builder: (reciters) {
@@ -208,7 +209,9 @@ class MiniPlayer extends StatelessWidget {
         return Material(
           color: Theme.of(context).colorScheme.primaryContainer,
           elevation: 0,
-          child: ListTile(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const PlaybackSeekBar(),
+            ListTile(
             title:
                 Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(item.artist ?? '',
@@ -252,8 +255,31 @@ class MiniPlayer extends StatelessWidget {
               ],
             ),
           ),
+          ]),
         );
       },
     );
+  }
+}
+
+class PlaybackSeekBar extends StatelessWidget {
+  const PlaybackSeekBar({super.key});
+  String stamp(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+  @override
+  Widget build(BuildContext context) {
+    final player = QuranAudio.player;
+    return StreamBuilder<Duration?>(stream: player.durationStream, builder: (context, duration) {
+      final total = duration.data ?? Duration.zero;
+      return StreamBuilder<Duration>(stream: player.positionStream, builder: (context, position) {
+        final max = total.inMilliseconds.toDouble();
+        final value = (position.data ?? Duration.zero).inMilliseconds.toDouble().clamp(0.0, max).toDouble();
+        return Directionality(textDirection: TextDirection.ltr, child: Row(children: [
+          const SizedBox(width: 12), Text(stamp(Duration(milliseconds: value.toInt()))),
+          Expanded(child: Slider(value: value, max: max > 0 ? max : 1.0,
+            onChanged: max > 0 ? (v) => player.seek(Duration(milliseconds: v.toInt())) : null)),
+          Text(stamp(total)), const SizedBox(width: 12),
+        ]));
+      });
+    });
   }
 }

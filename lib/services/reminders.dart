@@ -123,7 +123,7 @@ class Reminders extends ChangeNotifier {
             false;
       }
       var id = _idStart;
-      final days = Platform.isIOS ? 7 : 30;
+      final days = Platform.isIOS ? 6 : 30;
       final now = tz.TZDateTime.now(tz.local);
       final prayerZone = pref.prayerZone;
       final pNow = prayerZone == null ? null : tz.TZDateTime.now(prayerZone);
@@ -135,6 +135,7 @@ class Reminders extends ChangeNotifier {
         bool prayer = false,
         bool fajr = false,
       }) async {
+        if (Platform.isIOS && id - _idStart >= 60) return;
         if (!date.isAfter(tz.TZDateTime.now(date.location))) return;
         final sound = prayer && pref.adhan;
         final details = NotificationDetails(
@@ -228,6 +229,12 @@ class Reminders extends ChangeNotifier {
             'حان وقت ورد أذكار المساء',
             at(pref.eveningMinutes),
           );
+        }
+        if (pref.sleep) {
+          await schedule('أذكار النوم', 'اختم يومك بذكر الله', at(pref.sleepMinutes));
+        }
+        if (pref.friday && localDate.weekday == DateTime.friday) {
+          await schedule('تذكير الجمعة', 'قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ', at(9 * 60));
         }
         if (pref.daily) {
           await schedule(

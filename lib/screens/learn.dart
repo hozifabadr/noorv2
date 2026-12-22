@@ -29,6 +29,15 @@ class LearnScreen extends StatelessWidget {
                   onTap: () => open(context, SheikhScreen(sheikh: sheikh)),
                 ),
               ),
+            Card(
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.menu_book_outlined)),
+                title: const Text('الفقه'),
+                subtitle: const Text('شرح أخصر المختصرات'),
+                trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                onTap: () => open(context, const FiqhScreen()),
+              ),
+            ),
             const Divider(height: 30),
             ListTile(
               leading: const Icon(Icons.menu_book_outlined),
@@ -217,4 +226,26 @@ class VideosScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class FiqhScreen extends StatelessWidget {
+  const FiqhScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الفقه')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(child: ListTile(
+          leading: const Icon(Icons.play_circle_outline),
+          title: const Text('شرح أخصر المختصرات'),
+          subtitle: const Text('الشيخ علاء حامد'),
+          trailing: const Icon(Icons.open_in_new, size: 18),
+          onTap: () => _openLesson(context,
+            'https://youtube.com/playlist?list=PLmMs1l4JDBTBWx9aGJu0BGBAy6ojjjj8w&si=DP_LyubLSFHzLxtR'),
+        )),
+      ],
+    ),
+  );
 }

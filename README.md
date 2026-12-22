@@ -77,7 +77,7 @@ flutter run
 ## حدود التنبيهات المهمة
 
 - الإشعارات محلية، ولا تعتمد على خدمة دفع أو اتصال بالإنترنت.
-- يتم إنشاء مواعيد قادمة لمدة 30 يومًا على Android و7 أيام على iOS (لتجنب حد 64
+- يتم إنشاء مواعيد قادمة لمدة 30 يومًا على Android و6 أيام على iOS (لتجنب حد 64
   طلب إشعار معلق)، وإعادة جدولتها عند إعادة فتح التطبيق أو العودة إليه وتعديل الإعدادات.
   يُنصح بفتح التطبيق دوريًا، وتفعيل أذونات الإشعارات والتوقيت الدقيق على Android.
 - Android قد يؤثر فيه توفير البطارية أو الإغلاق القسري أو إعدادات الصوت وعدم الإزعاج،
@@ -113,3 +113,9 @@ flutter run
 يدويًا. راجع محتوى الأذكار والدروس والأحاديث في الإصدار الأصلي على متخصص.
 راجع حقوق التسجيلات الصوتية واستأذن أصحاب التسجيلات والفيديوهات عند الحاجة،
 واختبر التنبيهات والقبلة ومواقيت الصلاة على Android وiOS قبل إصدار المتجر.
+
+## Digital reader update
+The reader now uses the existing Quran and Muyassar JSON files, with original page boundaries, adjustable font size and tap-to-open tafsir. Text wraps to the device rather than reproducing the printed line layout. The playback bar includes seeking. Background media configuration is retained; run the platform configuration script after generating Android/iOS folders. Makkah and Naqshbandi recordings are not included pending verified audio files and permissions. Flutter build and device tests have not been run in this environment.
+
+## تحديث التنبيهات والقبلة
+أضيفت أذكار النوم وتذكير الجمعة، وتحديث GPS من شاشة القبلة، وتصحيح يدوي اختياري لقراءة الحساس. التصحيح المغناطيسي التلقائي غير متاح في هذه النسخة. يلزم اختبار الهاتف الحقيقي.

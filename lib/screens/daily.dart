@@ -963,6 +963,9 @@ class _ReminderScreenState extends State<ReminderScreen> {
                       },
               ),
             ),
+            _switch('أذكار النوم', 'reminderSleep', prefs.sleep),
+            if (prefs.sleep) _timeTile('موعد أذكار النوم', 'sleepMinutes', prefs.sleepMinutes),
+            _switch('سورة الكهف والصلاة على النبي يوم الجمعة', 'reminderFriday', prefs.friday),
             _switch('آية وحديث وورد اليوم', 'reminderDaily', prefs.daily),
             if (prefs.daily)
               _timeTile('موعد تذكير الورد', 'dailyMinutes', prefs.dailyMinutes),
@@ -990,7 +993,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
   }
 }
 
-class QiblaScreen extends StatelessWidget {
+class QiblaScreen extends StatefulWidget {
   const QiblaScreen({super.key});
 
   static double bearing(double latitude, double longitude) {
@@ -1005,10 +1008,30 @@ class QiblaScreen extends StatelessWidget {
   }
 
   @override
+  State<QiblaScreen> createState() => _QiblaScreenState();
+}
+
+class _QiblaScreenState extends State<QiblaScreen> {
+  bool busy = false;
+  double correction = 0;
+  Future<void> locate() async {
+    setState(() => busy = true);
+    try {
+      final zone = Reminders.instance.zoneName;
+      if (zone == null) throw StateError('تعذر تحديد المنطقة الزمنية');
+      await PrayerPreferences.instance.locate(zone);
+      await Reminders.instance.refresh();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحديد الموقع، تحقق من GPS والأذونات')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+  @override
   Widget build(BuildContext context) {
     final prefs = PrayerPreferences.instance;
     return Scaffold(
-      appBar: AppBar(title: const Text('اتجاه القبلة')),
+      appBar: AppBar(title: const Text('اتجاه القبلة'), actions: [IconButton(onPressed: busy ? null : locate, icon: const Icon(Icons.my_location), tooltip: 'تحديث الموقع')]),
       body: AnimatedBuilder(
         animation: prefs,
         builder: (context, _) {
@@ -1021,7 +1044,7 @@ class QiblaScreen extends StatelessWidget {
                 label: const Text('حدد موقعك أولًا'),
               ),
             );
-          final direction = bearing(p.lat, p.lon);
+          final direction = QiblaScreen.bearing(p.lat, p.lon);
           return Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
@@ -1037,8 +1060,11 @@ class QiblaScreen extends StatelessWidget {
                     stream: FlutterCompass.events,
                     builder: (context, snap) {
                       final heading = snap.data?.heading;
-                      final angle =
-                          (direction - (heading ?? 0)) * math.pi / 180;
+                      final valid = heading != null && heading.isFinite && heading >= 0;
+                      final delta = valid ? ((direction - heading! - correction + 540) % 360) - 180 : 0.0;
+                      final angle = delta * math.pi / 180;
+                      final accuracy = snap.data?.accuracy;
+                      final aligned = valid && delta.abs() <= 5 && (accuracy == null || (accuracy >= 0 && accuracy <= 15));
                       return Column(
                         children: [
                           Container(
@@ -1067,10 +1093,9 @@ class QiblaScreen extends StatelessWidget {
                                 Transform.rotate(
                                   angle: angle,
                                   child: Icon(
-                                    Icons.navigation,
+                                    valid ? Icons.navigation : Icons.explore_off,
                                     size: 120,
-                                    color:
-                                        Theme.of(context).colorScheme.primary,
+                                    color: aligned ? Colors.green : Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                               ],
@@ -1078,14 +1103,16 @@ class QiblaScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            heading == null
-                                ? 'حساس البوصلة غير متاح؛ استخدم زاوية القبلة من الشمال.'
-                                : 'لف الهاتف حتى يشير السهم إلى الأعلى.',
+                            !valid ? 'حساس البوصلة غير متاح؛ استخدم زاوية القبلة من الشمال.' : aligned ? 'السهم بمحاذاة القبلة حسب قراءة الحساس' : 'لف الهاتف حتى يشير السهم إلى الأعلى.',
                           ),
                         ],
                       );
                     },
                   ),
+                  OutlinedButton.icon(onPressed: busy ? null : locate, icon: const Icon(Icons.my_location), label: Text(busy ? 'جار تحديد الموقع' : 'تحديث الموقع GPS')),
+                  Text('تصحيح يدوي لقراءة البوصلة: ${correction.round()}°'),
+                  Slider(value: correction, min: -30, max: 30, divisions: 60, onChanged: (v) => setState(() => correction = v)),
+                  const Text('اترك التصحيح صفرًا إلا إذا عرفت الفرق بين قراءة الحساس والشمال الحقيقي.'),
                   const SizedBox(height: 10),
                   const Text(
                     'أبعد الهاتف عن المعادن والمغناطيس وعاير البوصلة. '

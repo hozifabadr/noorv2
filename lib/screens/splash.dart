@@ -20,7 +20,7 @@ class _NoorSplashState extends State<NoorSplash>
     _animation =
         AnimationController(
           vsync: this,
-          duration: const Duration(milliseconds: 2300),
+          duration: const Duration(milliseconds: 1800),
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed) _finish();
         });
@@ -97,17 +97,18 @@ class _NoorSplashState extends State<NoorSplash>
                     child: const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
                       child: Text(
-                        'نور',
+                        'نُــور',
                         textDirection: TextDirection.rtl,
                         style: TextStyle(
                           fontFamily: 'AmiriQuran',
-                          fontSize: 86,
-                          height: 1.6,
+                          fontSize: 100,
+                          height: 1.9,
                           color: Color(0xFFF7E3A5),
                         ),
                       ),
                     ),
                   ),
+                  Opacity(opacity: reveal, child: const Text('✦  القرآن الكريم والأذكار  ✦', style: TextStyle(color: Color(0xFFF7E3A5), fontSize: 15))),
                 ],
               );
             },

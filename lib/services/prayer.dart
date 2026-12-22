@@ -71,7 +71,7 @@ class PrayerPreferences extends ChangeNotifier {
     }
     final pos = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
+        accuracy: LocationAccuracy.high,
         timeLimit: Duration(seconds: 25),
       ),
     );
@@ -86,6 +86,9 @@ class PrayerPreferences extends ChangeNotifier {
   bool get adhkar => _prefs.getBool('reminderAdhkar') ?? true;
   bool get monThu => _prefs.getBool('reminderMonThu') ?? true;
   bool get whiteDays => _prefs.getBool('reminderWhiteDays') ?? true;
+  bool get sleep => _prefs.getBool('reminderSleep') ?? true;
+  bool get friday => _prefs.getBool('reminderFriday') ?? true;
+  int get sleepMinutes => _prefs.getInt('sleepMinutes') ?? 22 * 60;
   bool get daily => _prefs.getBool('reminderDaily') ?? true;
   int get morningMinutes => _prefs.getInt('morningMinutes') ?? 7 * 60;
   int get eveningMinutes => _prefs.getInt('eveningMinutes') ?? 17 * 60;
