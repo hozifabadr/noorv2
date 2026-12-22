@@ -1,0 +1,1102 @@
+import 'dart:math' as math;
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_compass/flutter_compass.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
+import 'package:timezone/timezone.dart' as tz;
+
+import '../data/mushaf.dart';
+import '../data/repository.dart';
+import '../services/audio.dart';
+import '../services/daily_store.dart';
+import '../services/prayer.dart';
+import '../services/reminders.dart';
+import '../services/settings.dart';
+import 'adhkar.dart';
+import 'appearance.dart';
+import '../theme/noor_theme.dart';
+import 'common.dart';
+import 'learn.dart';
+import 'quran.dart';
+import 'tafsir.dart';
+
+String _clock(BuildContext context, DateTime time) =>
+    MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay(hour: time.hour, minute: time.minute),
+      alwaysUse24HourFormat: true,
+    );
+
+Future<void> _continueMushaf(BuildContext context) async {
+  final index = await MushafIndex.data;
+  final old = Settings.lastRead;
+  final page = Settings.lastMushafPage ??
+      (old == null ? 1 : index.pageFor(old.$1, old.$2));
+  if (context.mounted)
+    open(context, MushafReader(index: index, initialPage: page));
+}
+
+class DailyScreen extends StatefulWidget {
+  const DailyScreen({super.key});
+  static final content = Future.wait<Object>([
+    Repository.quran,
+    Repository.nawawi,
+  ]);
+
+  @override
+  State<DailyScreen> createState() => _DailyScreenState();
+}
+
+class _DailyScreenState extends State<DailyScreen> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = PrayerPreferences.instance;
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Image.asset('assets/branding/noor_icon.png', width: 34, height: 34),
+            const SizedBox(width: 10),
+            const Text('نور'),
+          ],
+        ),
+        actions: [
+          const AppearanceButton(),
+          IconButton(
+            tooltip: 'إعدادات التنبيهات',
+            icon: const Icon(Icons.notifications_outlined),
+            onPressed: () => open(context, const ReminderScreen()),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        children: [
+          AnimatedBuilder(
+            animation: prefs,
+            builder: (context, _) {
+              final now = DateTime.now();
+              final h = prefs.hijri(now);
+              final months = [
+                'محرم',
+                'صفر',
+                'ربيع الأول',
+                'ربيع الآخر',
+                'جمادى الأولى',
+                'جمادى الآخرة',
+                'رجب',
+                'شعبان',
+                'رمضان',
+                'شوال',
+                'ذو القعدة',
+                'ذو الحجة',
+              ];
+              final fasting = prefs.fastingReason(
+                DateTime(now.year, now.month, now.day + 1),
+              );
+              final dark = Theme.of(context).brightness == Brightness.dark;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: dark
+                        ? const [Color(0xFF294F40), Color(0xFF1D382F)]
+                        : const [Color(0xFF24634F), Color(0xFF103F32)],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${arabicNumber(h.hDay)} ${months[h.hMonth - 1]} ${arabicNumber(h.hYear)} هـ',
+                                style: const TextStyle(
+                                  color: Color(0xFFF7F4E9),
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const Text(
+                                'التاريخ الهجري تقديري',
+                                style: TextStyle(color: Color(0xFFD5E6D9), fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.calendar_month_outlined, color: NoorTheme.gold, size: 30),
+                      ],
+                    ),
+                    if (fasting != null) ...[
+                      const SizedBox(height: 10),
+                      Text('غدًا: صيام $fasting لمن استطاع',
+                        style: const TextStyle(color: NoorTheme.gold)),
+                    ],
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFE3ECD9),
+                          foregroundColor: const Color(0xFF174637),
+                        ),
+                        onPressed: () => _continueMushaf(context),
+                        icon: const Icon(Icons.auto_stories_outlined),
+                        label: const Text('متابعة قراءة القرآن'),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const PrayerSummary(),
+          const SizedBox(height: 8),
+          AnimatedBuilder(
+            animation: DailyStore.instance,
+            builder: (context, _) {
+              final store = DailyStore.instance;
+              return Card(
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.auto_stories)),
+                  title: const Text('الورد اليومي'),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${store.pages.length} من ${store.goal} صفحة • أذكار الصباح والمساء',
+                      ),
+                      const SizedBox(height: 8),
+                      LinearProgressIndicator(
+                        value: (store.pages.length / store.goal)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                      ),
+                    ],
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => open(context, const WardScreen()),
+                ),
+              );
+            },
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _DailyShortcut(
+                  title: 'السبحة',
+                  icon: Icons.touch_app_outlined,
+                  onTap: () => open(context, const TasbeehScreen()),
+                ),
+              ),
+              Expanded(
+                child: _DailyShortcut(
+                  title: 'القبلة',
+                  icon: Icons.explore_outlined,
+                  onTap: () => open(context, const QiblaScreen()),
+                ),
+              ),
+            ],
+          ),
+          Loader<List<Object>>(
+            future: DailyScreen.content,
+            builder: (data) {
+              final quran = data[0] as List<Surah>;
+              final hadiths = data[1] as List<String>;
+              final today = DateTime.now();
+              final day = DateTime.utc(
+                today.year,
+                today.month,
+                today.day,
+              ).difference(DateTime.utc(2020)).inDays;
+              final allVerses = [
+                for (final surah in quran)
+                  for (int i = 0; i < surah.verses.length; i++) (surah, i + 1),
+              ];
+              final selection = allVerses[day % allVerses.length];
+              final hadithIndex = day % hadiths.length;
+              return Column(
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'آية اليوم',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            selection.$1.verses[selection.$2 - 1],
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: 'AmiriQuran',
+                              fontSize: 27,
+                              height: 1.9,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'سورة ${selection.$1.name} · الآية ${arabicNumber(selection.$2)}',
+                          ),
+                          TextButton.icon(
+                            onPressed: () => open(
+                              context,
+                              TafsirSurahScreen(
+                                surah: selection.$1,
+                                initialAyah: selection.$2,
+                              ),
+                            ),
+                            icon: const Icon(Icons.menu_book_outlined),
+                            label: const Text('التفسير الميسر والسياق'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'حديث اليوم',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            hadiths[hadithIndex],
+                            maxLines: 6,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 18, height: 1.8),
+                          ),
+                          TextButton(
+                            onPressed: () => open(
+                              context,
+                              TextScreen(
+                                title:
+                                    'الحديث ${hadithIndex + 1} من الأربعين النووية',
+                                body: hadiths[hadithIndex],
+                              ),
+                            ),
+                            child: const Text('قراءة الحديث كاملًا'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyShortcut extends StatelessWidget {
+  const _DailyShortcut({required this.title, required this.icon, required this.onTap});
+  final String title;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                backgroundColor: scheme.primaryContainer,
+                foregroundColor: scheme.onPrimaryContainer,
+                child: Icon(icon),
+              ),
+              const SizedBox(height: 12),
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PrayerSummary extends StatelessWidget {
+  const PrayerSummary({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final pref = PrayerPreferences.instance;
+    return AnimatedBuilder(
+      animation: pref,
+      builder: (context, _) {
+        final place = pref.place;
+        final zone = pref.prayerZone;
+        Map<String, DateTime> times = {};
+        DateTime? now;
+        if (place != null && zone != null) {
+          now = tz.TZDateTime.now(zone);
+          try {
+            times = pref.times(now);
+          } catch (_) {}
+        }
+        final upcoming = now == null
+            ? <String>[]
+            : times.entries
+                .where((e) => e.value.isAfter(now!))
+                .map((e) => e.key)
+                .toList();
+        final next = upcoming.isEmpty ? null : upcoming.first;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'مواقيت الصلاة',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'الموقع وإعدادات الصلاة',
+                      onPressed: () => open(context, const ReminderScreen()),
+                      icon: const Icon(Icons.settings_outlined),
+                    ),
+                  ],
+                ),
+                if (times.isEmpty)
+                  FilledButton.icon(
+                    onPressed: () => open(context, const ReminderScreen()),
+                    icon: const Icon(Icons.location_on_outlined),
+                    label: const Text('حدّد موقعك لحساب المواقيت'),
+                  )
+                else ...[
+                  Text(place!.name),
+                  if (next != null)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(top: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'الصلاة القادمة: $next · ${_clock(context, times[next]!)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Theme.of(context).colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  if (next == null) const Text('الصلاة القادمة: فجر الغد'),
+                  const SizedBox(height: 10),
+                  for (final e in times.entries)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              e.key,
+                              style: TextStyle(
+                                fontWeight: e.key == next
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          Text(_clock(context, e.value)),
+                        ],
+                      ),
+                    ),
+                  const Divider(),
+                  const Text('مواقيت محسوبة فلكيًا؛ راجع توقيت المسجد المحلي.'),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class WardScreen extends StatelessWidget {
+  const WardScreen({super.key});
+
+  Future<void> _openAdhkar(BuildContext context, String name) async {
+    final list = await Repository.adhkar;
+    final category = list.firstWhere((c) => c.title == name);
+    if (context.mounted) open(context, DhikrScreen(category: category));
+  }
+
+  Future<void> _numberDialog(
+    BuildContext context, {
+    required bool khatma,
+  }) async {
+    final store = DailyStore.instance;
+    var input = khatma ? '${store.khatmaDays}' : '${store.goal}';
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          khatma ? 'مدة خطة الختمة بالأيام' : 'عدد صفحات الورد اليومي',
+        ),
+        content: TextFormField(
+          initialValue: input,
+          keyboardType: TextInputType.number,
+          onChanged: (v) => input = v,
+          decoration: const InputDecoration(hintText: 'من 1 إلى 604'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = int.tryParse(input);
+              if (value != null && value > 0 && value <= 604)
+                Navigator.pop(context, value);
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (result == null) return;
+    if (khatma) {
+      await store.startKhatma(result);
+      if (context.mounted) {
+        final index = await MushafIndex.data;
+        if (context.mounted)
+          open(context, MushafReader(index: index, initialPage: 1));
+      }
+    } else {
+      await store.setGoal(result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = DailyStore.instance;
+    return Scaffold(
+      appBar: AppBar(title: const Text('وردي اليومي')),
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'ورد القرآن',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${store.pages.length} / ${store.goal} صفحة',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    LinearProgressIndicator(
+                      value: (store.pages.length / store.goal)
+                          .clamp(0.0, 1.0)
+                          .toDouble(),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      onPressed: () => _continueMushaf(context),
+                      icon: const Icon(Icons.auto_stories),
+                      label: const Text('تابع القراءة'),
+                    ),
+                    TextButton(
+                      onPressed: () => _numberDialog(context, khatma: false),
+                      child: const Text('تغيير الهدف اليومي'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            for (final morning in [true, false])
+              Card(
+                child: CheckboxListTile(
+                  title: Text(morning ? 'أذكار الصباح' : 'أذكار المساء'),
+                  value: morning ? store.morning : store.evening,
+                  onChanged: (v) => store.setDhikr(morning, v ?? false),
+                  secondary: IconButton(
+                    tooltip: 'قراءة الأذكار',
+                    icon: const Icon(Icons.menu_book),
+                    onPressed: () => _openAdhkar(
+                      context,
+                      morning ? 'أذكار الصباح' : 'أذكار المساء',
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'خطة الختمة',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    if (store.khatmaStart != null) ...[
+                      Text(
+                        'خطة ${store.khatmaDays} يومًا · بدءًا من ${store.khatmaStart}',
+                      ),
+                      const SizedBox(height: 8),
+                      Text('${store.khatmaPages} من 604 صفحة'),
+                      LinearProgressIndicator(
+                        value: (store.khatmaPages / 604)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                      ),
+                    ],
+                    TextButton.icon(
+                      icon: const Icon(Icons.event_note),
+                      label: Text(
+                        store.khatmaStart == null
+                            ? 'ابدأ خطة ختمة'
+                            : 'بدء خطة جديدة',
+                      ),
+                      onPressed: () => _numberDialog(context, khatma: true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class TasbeehScreen extends StatelessWidget {
+  const TasbeehScreen({super.key});
+  static const _phrases = [
+    'سبحان الله',
+    'الحمد لله',
+    'الله أكبر',
+    'أستغفر الله',
+    'لا إله إلا الله',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final store = DailyStore.instance;
+    return Scaffold(
+      appBar: AppBar(title: const Text('السبحة الإلكترونية')),
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) => Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButton<int>(
+                  value: store.tasbeehType,
+                  items: [
+                    for (int i = 0; i < _phrases.length; i++)
+                      DropdownMenuItem(value: i, child: Text(_phrases[i])),
+                  ],
+                  onChanged: (i) {
+                    if (i != null) store.selectTasbeeh(i);
+                  },
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: 230,
+                  height: 230,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(shape: const CircleBorder()),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      store.countTasbeeh();
+                    },
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          arabicNumber(store.tasbeeh),
+                          style: const TextStyle(
+                            fontSize: 54,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const Text('اضغط للتسبيح'),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('تصفير العداد'),
+                  onPressed: store.resetTasbeeh,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ReminderScreen extends StatefulWidget {
+  const ReminderScreen({super.key});
+  @override
+  State<ReminderScreen> createState() => _ReminderScreenState();
+}
+
+class _ReminderScreenState extends State<ReminderScreen> {
+  final prefs = PrayerPreferences.instance;
+  final reminders = Reminders.instance;
+  bool busy = false;
+
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool refresh = true,
+  }) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await action();
+      if (refresh) await reminders.refresh();
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e is StateError ? e.message : 'تعذر تنفيذ العملية'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _locate() => _run(() async {
+        final zone = reminders.zoneName;
+        if (zone == null)
+          throw StateError('لم يمكن تحديد المنطقة الزمنية للهاتف');
+        await prefs.locate(zone);
+      });
+
+  Future<void> _manual() async {
+    final result = await showDialog<PrayerPlace>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('اختر مدينتك'),
+        children: [
+          for (final city in PrayerPlace.cities)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, city),
+              child: Text(city.name),
+            ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _run(() async {
+      await prefs.setPlace(result);
+      await prefs.setInt(
+        'prayerMethod',
+        result.zone == 'Africa/Cairo'
+            ? 0
+            : result.zone == 'Asia/Riyadh'
+                ? 1
+                : 2,
+      );
+    });
+  }
+
+  Future<void> _time(String key, int minutes) async {
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
+    );
+    if (t != null) await _run(() => prefs.setInt(key, t.hour * 60 + t.minute));
+  }
+
+  Widget _switch(String title, String key, bool value) => SwitchListTile(
+        title: Text(title),
+        value: value,
+        onChanged: busy ? null : (v) => _run(() => prefs.setBool(key, v)),
+      );
+
+  Widget _timeTile(String title, String key, int minutes) => ListTile(
+        title: Text(title),
+        trailing: Text(
+          '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}',
+        ),
+        onTap: busy ? null : () => _time(key, minutes),
+      );
+
+  Future<void> _previewAdhan() async {
+    try {
+      await QuranAudio.player.setAudioSource(
+        AudioSource.asset(
+          'assets/audio/madinah_adhan.mp3',
+          tag: const MediaItem(
+            id: 'adhan-madinah',
+            title: 'أذان المدينة',
+            artist: 'عصام بخاري',
+          ),
+        ),
+      );
+      await QuranAudio.player.play();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعذر تشغيل الأذان')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('الصلاة والتنبيهات')),
+      body: AnimatedBuilder(
+        animation: Listenable.merge([prefs, reminders]),
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            Text('الموقع', style: Theme.of(context).textTheme.titleLarge),
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: Text(prefs.place?.name ?? 'لم يُحدّد الموقع'),
+              subtitle: const Text(
+                'يُحفظ الموقع على جهازك لحساب الصلاة والقبلة',
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: busy ? null : _locate,
+                  icon: const Icon(Icons.my_location),
+                  label: const Text('تحديد تلقائي'),
+                ),
+                OutlinedButton(
+                  onPressed: busy ? null : _manual,
+                  child: const Text('اختيار مدينة'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              title: const Text('طريقة حساب مواقيت الصلاة'),
+              subtitle: DropdownButton<int>(
+                isExpanded: true,
+                value: prefs.method,
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null)
+                          _run(() => prefs.setInt('prayerMethod', v));
+                      },
+                items: const [
+                  DropdownMenuItem(
+                    value: 0,
+                    child: Text('هيئة المساحة المصرية'),
+                  ),
+                  DropdownMenuItem(value: 1, child: Text('أم القرى')),
+                  DropdownMenuItem(
+                    value: 2,
+                    child: Text('رابطة العالم الإسلامي'),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            SwitchListTile(
+              title: const Text('تفعيل الإشعارات'),
+              value: prefs.enabled,
+              onChanged: busy
+                  ? null
+                  : (value) => _run(() async {
+                        if (value && !await reminders.requestPermissions()) {
+                          throw StateError(
+                            'امنح إذن الإشعارات من إعدادات الهاتف',
+                          );
+                        }
+                        await prefs.setBool('remindersEnabled', value);
+                      }),
+            ),
+            if (!reminders.available)
+              const Text(
+                'الإشعارات غير متاحة على هذه المنصة أو لم تُهيَّأ بعد.',
+              ),
+            if (reminders.error != null) Text(reminders.error!),
+            if (prefs.enabled && reminders.scheduledUntil != null)
+              Text(
+                'تمت الجدولة حتى ${DailyStore.dayKey(reminders.scheduledUntil!)}. افتح التطبيق دوريًا لتجديد التنبيهات.',
+              ),
+            if (prefs.enabled && !reminders.exact)
+              const Text('قد يتأخر الإشعار حسب أذونات النظام وتوفير البطارية.'),
+            _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
+            _switch(
+              'صوت أذان المدينة عند الصلاة',
+              'reminderAdhan',
+              prefs.adhan,
+            ),
+            ListTile(
+              title: const Text('استمع إلى الأذان'),
+              subtitle: const Text(
+                'تسجيل محفوظ داخل التطبيق • قد يقتصر صوت الإشعار حسب نظام الهاتف',
+              ),
+              leading: const Icon(Icons.volume_up),
+              trailing: StreamBuilder<PlayerState>(
+                stream: QuranAudio.player.playerStateStream,
+                builder: (context, _) {
+                  final active =
+                      QuranAudio.player.sequenceState.currentSource?.tag;
+                  final playing = active is MediaItem &&
+                      active.id == 'adhan-madinah' &&
+                      QuranAudio.player.playing;
+                  return IconButton(
+                    icon: Icon(playing ? Icons.stop : Icons.play_arrow),
+                    onPressed: playing ? QuranAudio.player.stop : _previewAdhan,
+                  );
+                },
+              ),
+            ),
+            _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
+            if (prefs.adhkar) ...[
+              _timeTile(
+                'موعد تذكير الصباح',
+                'morningMinutes',
+                prefs.morningMinutes,
+              ),
+              _timeTile(
+                'موعد تذكير المساء',
+                'eveningMinutes',
+                prefs.eveningMinutes,
+              ),
+            ],
+            _switch(
+              'الصيام يومي الاثنين والخميس',
+              'reminderMonThu',
+              prefs.monThu,
+            ),
+            _switch(
+              'صيام الأيام البيض (13، 14، 15)',
+              'reminderWhiteDays',
+              prefs.whiteDays,
+            ),
+            if (prefs.whiteDays || prefs.monThu)
+              _timeTile(
+                'تذكير الصيام مساء اليوم السابق',
+                'fastingMinutes',
+                prefs.fastingMinutes,
+              ),
+            ListTile(
+              title: const Text('تصحيح التاريخ الهجري'),
+              subtitle: const Text('التاريخ حسابي؛ طابق رؤية الهلال في بلدك'),
+              trailing: DropdownButton<int>(
+                value: prefs.hijriAdjustment,
+                items: [
+                  for (int i = -2; i <= 2; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text('${i > 0 ? '+' : ''}$i يوم'),
+                    ),
+                ],
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null)
+                          _run(() => prefs.setInt('hijriAdjustment', v));
+                      },
+              ),
+            ),
+            _switch('آية وحديث وورد اليوم', 'reminderDaily', prefs.daily),
+            if (prefs.daily)
+              _timeTile('موعد تذكير الورد', 'dailyMinutes', prefs.dailyMinutes),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => _run(() async {
+                        if (prefs.enabled) await reminders.requestPermissions();
+                      }),
+              icon: const Icon(Icons.refresh),
+              label: const Text('تجديد جدولة الإشعارات'),
+            ),
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                'نظام الهاتف قد يحدد مدة الصوت، خاصةً آيفون (تنبيه قصير). '
+                'التذكير حسب التاريخ الهجري المحسوب لا يغني عن إعلان الرؤية.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class QiblaScreen extends StatelessWidget {
+  const QiblaScreen({super.key});
+
+  static double bearing(double latitude, double longitude) {
+    const radians = math.pi / 180;
+    final lat = latitude * radians;
+    final kaabaLat = 21.422487 * radians;
+    final lonDiff = (39.826206 - longitude) * radians;
+    final y = math.sin(lonDiff);
+    final x =
+        math.cos(lat) * math.tan(kaabaLat) - math.sin(lat) * math.cos(lonDiff);
+    return (math.atan2(y, x) / radians + 360) % 360;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = PrayerPreferences.instance;
+    return Scaffold(
+      appBar: AppBar(title: const Text('اتجاه القبلة')),
+      body: AnimatedBuilder(
+        animation: prefs,
+        builder: (context, _) {
+          final p = prefs.place;
+          if (p == null)
+            return Center(
+              child: FilledButton.icon(
+                onPressed: () => open(context, const ReminderScreen()),
+                icon: const Icon(Icons.location_on),
+                label: const Text('حدد موقعك أولًا'),
+              ),
+            );
+          final direction = bearing(p.lat, p.lon);
+          return Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(p.name, style: Theme.of(context).textTheme.titleLarge),
+                  Text(
+                    '${direction.round()}° من الشمال الجغرافي باتجاه عقارب الساعة',
+                  ),
+                  const SizedBox(height: 28),
+                  StreamBuilder<CompassEvent>(
+                    stream: FlutterCompass.events,
+                    builder: (context, snap) {
+                      final heading = snap.data?.heading;
+                      final angle =
+                          (direction - (heading ?? 0)) * math.pi / 180;
+                      return Column(
+                        children: [
+                          Container(
+                            width: 240,
+                            height: 240,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primaryContainer,
+                              border: Border.all(
+                                color: Theme.of(context).colorScheme.primary,
+                                width: 2,
+                              ),
+                            ),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                const Align(
+                                  alignment: Alignment.topCenter,
+                                  child: Padding(
+                                    padding: EdgeInsets.all(10),
+                                    child: Text('↑'),
+                                  ),
+                                ),
+                                Transform.rotate(
+                                  angle: angle,
+                                  child: Icon(
+                                    Icons.navigation,
+                                    size: 120,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            heading == null
+                                ? 'حساس البوصلة غير متاح؛ استخدم زاوية القبلة من الشمال.'
+                                : 'لف الهاتف حتى يشير السهم إلى الأعلى.',
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'أبعد الهاتف عن المعادن والمغناطيس وعاير البوصلة. '
+                    'قد تتأثر قراءة الحساس بالانحراف المغناطيسي، فتحقق من اتجاه المسجد.',
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

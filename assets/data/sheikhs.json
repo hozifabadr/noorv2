@@ -1,0 +1,126 @@
+[
+  {
+    "name": "أمجد سمير",
+    "lessons": [
+      {
+        "title": "أسرار الصلاة",
+        "url": "https://youtube.com/playlist?list=PLCR4gV2wCnNg8_L3oQ28LHke3fSEUIgW3&si=FIJwfnaEy1wuZ_Bv"
+      },
+      {
+        "title": "ربع المهلكات",
+        "url": "https://youtube.com/playlist?list=PLjCaO4tQeFkEe768ylZGHqO00XvIWdlr9&si=wsCDmquGULTXkYQE"
+      },
+      {
+        "title": "منظومة الآداب الشرعية للحجاوي",
+        "url": "https://youtube.com/playlist?list=PLET0gEao5HimcFEhDu3DtNDdTwm2p5Kpw&si=Zh8urNpp9zo_ksWq"
+      },
+      {
+        "title": "منازل السائرين",
+        "url": "https://youtube.com/playlist?list=PLDWwSVp6wXwo&si=7-lqaoOQBYlhpuxu"
+      }
+    ]
+  },
+  {
+    "name": "سمير مصطفى",
+    "lessons": [
+      {
+        "title": "المعارك الكبرى",
+        "url": "https://youtube.com/playlist?list=PL09AC5B8EC7B3803A&si=DlFFhHmRCWI6c9RR"
+      },
+      {
+        "title": "أسد الغابة",
+        "url": "https://youtube.com/playlist?list=PLSUcSqxe9Rhw5vkbT-rjFxXpTZWSjYDww&si=zkDeewJMRA7F8qkM"
+      },
+      {
+        "title": "الوابل الصيب",
+        "url": "https://youtube.com/playlist?list=PLSUcSqxe9RhxGApYMDH9g5uEMvZPMtDRk&si=QObTWgqcQ9uYJf8M"
+      }
+    ]
+  },
+  {
+    "name": "أحمد العربي",
+    "lessons": [
+      {
+        "title": "تذوّق العبادات | الصلاة",
+        "url": "https://youtu.be/63_AOCldyXo"
+      },
+      {
+        "title": "تذوّق العبادات | القرآن",
+        "url": "https://youtu.be/hK-9Be0prrA"
+      },
+      {
+        "title": "تذوّق العبادات | الذكر",
+        "url": "https://youtu.be/nkil1U1GxdA"
+      },
+      {
+        "title": "تذوّق العبادات | الدعاء",
+        "url": "https://youtu.be/si994Z9BAr8"
+      },
+      {
+        "title": "رحلة الخلود 1",
+        "url": "https://youtu.be/r02p3K4Fhw0"
+      },
+      {
+        "title": "رحلة الخلود 2",
+        "url": "https://youtu.be/knRimloofE0"
+      },
+      {
+        "title": "رحلة الخلود 3",
+        "url": "https://youtu.be/V44440IVuAU"
+      }
+    ]
+  },
+  {
+    "name": "أحمد عبد المنعم",
+    "lessons": [
+      {
+        "title": "تفسير",
+        "url": "https://youtube.com/playlist?list=PLGrnoH-peDDMoYtdypdd93yy4b6GKvYMo&si=HtNl3trsgsXVk6xq"
+      }
+    ]
+  },
+  {
+    "name": "أحمد عامر",
+    "lessons": [
+      {
+        "title": "السيرة النبوية",
+        "url": "https://youtube.com/playlist?list=PLATApN30c4aLXpHzO1GkEb9H0CeXaJFy9&si=ceUx5OWn8F2tZb3_"
+      },
+      {
+        "title": "مجالس القرآن",
+        "url": "https://youtube.com/playlist?list=PLHw4N1oY3SvBTDMJdSHd7j0Druku94zfm&si=_KOG6Y8GSoxhzgrz"
+      }
+    ]
+  },
+  {
+    "name": "محمد الغليظ",
+    "lessons": [
+      {
+        "title": "إرشادات البدايات",
+        "url": "https://youtu.be/k9s_qwlYWwI"
+      }
+    ]
+  },
+  {
+    "name": "أحمد جلال",
+    "lessons": [
+      {
+        "title": "معرفة الله",
+        "url": "https://youtube.com/playlist?list=PLjhbUEEXb9K7Q_oN7TsFPod1SxZ5S_CyZ&si=619JujPDit-rjPyb"
+      }
+    ]
+  },
+  {
+    "name": "علاء حامد",
+    "lessons": [
+      {
+        "title": "عقيدة أهل السنة",
+        "url": "https://youtube.com/playlist?list=PLDx-TfVnfCNJNDUhdYdY9PuqJRJvj3rZk&si=Z36bNSHyGTBoXst_"
+      },
+      {
+        "title": "الفقه | شرح أخصر المختصرات",
+        "url": "https://youtube.com/playlist?list=PLmMs1l4JDBTBWx9aGJu0BGBAy6ojjjj8w&si=DP_LyubLSFHzLxtR"
+      }
+    ]
+  }
+]

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#164c3b"/>
+      <stop offset="1" stop-color="#0a3028"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7e3a5"/>
+      <stop offset="1" stop-color="#c69e50"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- A mihrab and a stylised open book; no text at launcher-icon size. -->
+  <path d="M232 770 V489 C232 332 356 245 512 158 C668 245 792 332 792 489 V770"
+        stroke="url(#gold)" stroke-width="26" fill="none" stroke-linecap="round"/>
+  <path d="M278 737 V500 C278 375 375 297 512 215 C649 297 746 375 746 500 V737"
+        stroke="#f7e3a5" stroke-opacity=".30" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M512 306 L526 346 L566 360 L526 374 L512 414 L498 374 L458 360 L498 346 Z" fill="url(#gold)"/>
+  <path d="M330 506 C399 493 459 509 512 556 C565 509 625 493 694 506 V704
+           C625 693 565 711 512 754 C459 711 399 693 330 704 Z"
+        fill="#f7efdb" stroke="url(#gold)" stroke-width="15" stroke-linejoin="round"/>
+  <path d="M512 556 V752 M356 549 Q420 542 476 579 M356 589 Q420 582 476 619 M356 629 Q420 622 476 659
+           M668 549 Q604 542 548 579 M668 589 Q604 582 548 619 M668 629 Q604 622 548 659"
+        stroke="#26765f" stroke-width="9" fill="none" stroke-linecap="round"/>
+  <path d="M310 727 Q418 721 512 783 Q606 721 714 727" stroke="url(#gold)" stroke-width="12" stroke-linecap="round" fill="none"/>
+  <path d="M441 850 H583" stroke="#e5c178" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="512" cy="850" r="13" fill="#f7e3a5"/>
+</svg>
