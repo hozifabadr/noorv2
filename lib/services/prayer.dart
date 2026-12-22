@@ -1,5 +1,7 @@
 import 'package:adhan_dart/adhan_dart.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'dart:async';
 import 'package:geolocator/geolocator.dart';
 import 'package:hijri/hijri_calendar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,27 +59,109 @@ class PrayerPreferences extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> locate(String zone) async {
+  /// GPS permission is independent of the notification/timezone plugin.
+  /// A broken timezone lookup must not prevent obtaining the position.
+  static tz.Location? namedZone(String? name) {
+    if (name == null || name.trim().isEmpty) return null;
+    final aliases = {'Egypt': 'Africa/Cairo', 'Etc/UTC': 'UTC', 'GMT': 'UTC'};
+    try { return tz.getLocation(aliases[name.trim()] ?? name.trim()); }
+    catch (_) { return null; }
+  }
+
+  static Future<tz.Location?> deviceZone() async {
+    try {
+      final name = await FlutterTimezone.getLocalTimezone()
+          .timeout(const Duration(seconds: 5));
+      return namedZone(name);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Conservative regional fallback, based only on a fix supplied by the phone.
+  // Avoid guessing a timezone from longitude or a single fixed UTC offset.
+  static String? zoneForFix(double lat, double lon, String? phoneZone) {
+    final phone = namedZone(phoneZone);
+    // Central Egyptian territory (away from international border areas).
+    if (lat >= 22.2 && lat <= 31.6 && lon >= 25.4 && lon <= 34.4 &&
+        !(lat > 30.7 && lon > 33.7)) {
+      return 'Africa/Cairo';
+    }
+    return phone?.name;
+  }
+
+  static bool usableFix(Position p) =>
+      p.latitude.isFinite && p.longitude.isFinite &&
+      p.latitude.abs() <= 90 && p.longitude.abs() <= 180 &&
+      p.accuracy.isFinite && p.accuracy >= 0 && p.accuracy <= 10000;
+
+  Future<void> locate([String? zone]) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw StateError('فعّل خدمة الموقع على الهاتف');
+      throw StateError('فعّل GPS من إعدادات الموقع ثم حاول مرة أخرى.');
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      throw StateError('لم يتم منح إذن الموقع. يمكنك اختيار المدينة يدويًا.');
+    if (permission == LocationPermission.deniedForever) {
+      throw StateError('إذن الموقع مرفوض نهائيًا. افتح أذونات التطبيق واسمح بالموقع أثناء الاستخدام.');
     }
-    final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 25),
-      ),
-    );
-    await setPlace(
-      PrayerPlace('الموقع الحالي', pos.latitude, pos.longitude, zone),
-    );
+    if (permission != LocationPermission.whileInUse &&
+        permission != LocationPermission.always) {
+      throw StateError('اسمح للموقع أثناء استخدام التطبيق ثم اضغط تحديد تلقائي مرة أخرى.');
+    }
+
+    Position? fix;
+    bool cached = false;
+    try {
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 18),
+        ),
+      );
+      if (usableFix(p)) fix = p;
+    } catch (e) { debugPrint('Location provider: $e'); }
+
+    // Some Android phones don't have a working Google fused provider.
+    if (fix == null && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final p = await Geolocator.getCurrentPosition(
+          locationSettings: AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            forceLocationManager: true,
+            timeLimit: const Duration(seconds: 25),
+          ),
+        );
+        if (usableFix(p)) fix = p;
+      } catch (e) { debugPrint('Android GPS fallback: $e'); }
+    }
+    if (fix == null) {
+      try {
+        final p = await Geolocator.getLastKnownPosition()
+            .timeout(const Duration(seconds: 5));
+        if (p != null && usableFix(p) && p.accuracy <= 5000 &&
+            DateTime.now().difference(p.timestamp).abs() <= const Duration(minutes: 15)) {
+          fix = p;
+          cached = true;
+        }
+      } catch (e) { debugPrint('Recent GPS fix: $e'); }
+    }
+    if (fix == null) {
+      throw StateError('لم تصل إشارة موقع موثوقة. جرّب بجوار نافذة أو في مكان مفتوح، أو اختر مدينتك.');
+    }
+
+    final phone = await deviceZone();
+    final validZone = zoneForFix(fix.latitude, fix.longitude, phone?.name ?? zone);
+    if (validZone == null) {
+      throw StateError('تم تحديد الإحداثيات، لكن المنطقة الزمنية غير معروفة. اضبط وقت الهاتف تلقائيًا أو اختر مدينتك.');
+    }
+    final old = place;
+    if (old == null || old.zone != validZone) {
+      await _prefs.setInt('prayerMethod', validZone == 'Africa/Cairo' ? 0 :
+          validZone == 'Asia/Riyadh' ? 1 : 2);
+    }
+    await setPlace(PrayerPlace(cached ? 'الموقع الحالي (آخر إشارة حديثة)' : 'الموقع الحالي',
+        fix.latitude, fix.longitude, validZone));
   }
 
   bool get enabled => _prefs.getBool('remindersEnabled') ?? false;
@@ -134,7 +218,7 @@ class PrayerPreferences extends ChangeNotifier {
     final zone = prayerZone;
     if (p == null || zone == null) return {};
     final result = PrayerTimes(
-      date: DateTime(date.year, date.month, date.day),
+      date: DateTime.utc(date.year, date.month, date.day),
       coordinates: Coordinates(p.lat, p.lon),
       calculationParameters: params,
     );

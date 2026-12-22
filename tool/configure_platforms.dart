@@ -89,10 +89,14 @@ void _android() {
     }
     return tag;
   });
-  if (!s.contains('ScheduledNotificationReceiver')) {
+  if (!s.contains('com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"')) {
     s = s.replaceFirst('</application>', '''
       <receiver android:exported="false"
         android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>
+    </application>''');
+  }
+  if (!s.contains('com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"')) {
+    s = s.replaceFirst('</application>', '''
       <receiver android:exported="false"
         android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
         <intent-filter>
@@ -112,6 +116,12 @@ void _android() {
     'android.media.browse.MediaBrowserService',
     'android.intent.action.MEDIA_BUTTON',
     'android:foregroundServiceType="mediaPlayback"',
+    'android.permission.ACCESS_COARSE_LOCATION"',
+    'android.permission.ACCESS_FINE_LOCATION"',
+    'android.permission.SCHEDULE_EXACT_ALARM"',
+    'android.permission.RECEIVE_BOOT_COMPLETED"',
+    'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"',
+    'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
   ]) {
     if (!s.contains(required)) throw StateError('Android media configuration missing: $required');
   }
@@ -130,6 +140,8 @@ void _android() {
     if (mp3.existsSync() && caf.existsSync()) {
       mp3.copySync('${resources.path}/${id}_adhan.mp3');
       rawNames.add('${id}_adhan');
+    } else {
+      throw StateError('Missing offline adhan assets for $id');
     }
   }
   final drawable = Directory('android/app/src/main/res/drawable')

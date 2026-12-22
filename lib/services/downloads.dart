@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -57,7 +58,7 @@ class QuranDownloads extends ChangeNotifier {
   int get count => _saved.length;
   DownloadJob? job(Uri uri) => _jobs[keyFor(uri)];
 
-  Future<void> download(Uri uri) async {
+  Future<void> download(Uri uri, {String? assetPath}) async {
     await init();
     final dir = _directory;
     if (dir == null) throw StateError('تعذر استخدام مساحة التخزين');
@@ -74,6 +75,19 @@ class QuranDownloads extends ChangeNotifier {
     IOSink? writer;
     notifyListeners();
     try {
+      if (assetPath != null) {
+        // Copy the bundled file on request so the shared Downloads screen
+        // remains useful; playback itself never needs a network connection.
+        final bytes = await rootBundle.load(assetPath);
+        if (task.cancelled) throw const DownloadCancelled();
+        if (bytes.lengthInBytes > _limit) throw StateError('حجم التسجيل كبير جدًا');
+        await part.writeAsBytes(bytes.buffer.asUint8List(
+          bytes.offsetInBytes, bytes.lengthInBytes), flush: true);
+        if (task.cancelled) throw const DownloadCancelled();
+        await part.rename(target.path);
+        _saved.add(key);
+        return;
+      }
       final request = http.Request('GET', uri)
         ..headers['Accept'] = 'audio/mpeg, audio/*, */*'
         ..headers['Accept-Encoding'] = 'identity';

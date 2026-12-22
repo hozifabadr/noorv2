@@ -1,7 +1,7 @@
 name: noor
 description: تطبيق قرآن وأذكار وتعلم الدين - صدقة جارية
 publish_to: none
-version: 1.4.0+5
+version: 1.5.0+6
 
 environment:
   sdk: ^3.6.0
@@ -40,6 +40,7 @@ flutter:
     - assets/data/
     - assets/branding/noor_icon.png
     - assets/audio/
+    - assets/devotional/
     - assets/fonts/OFL.txt
     - assets/fonts/NotoSansArabic-OFL.txt
   fonts:

@@ -4,12 +4,94 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'prayer.dart';
 import 'adhan.dart';
+
+class PlannedReminder {
+  const PlannedReminder(this.id, this.title, this.body, this.at,
+      {this.prayer = false, this.voice});
+  final int id;
+  final String title, body;
+  final tz.TZDateTime at;
+  final bool prayer;
+  final AdhanVoice? voice;
+
+  String payload(bool exact) =>
+      'noor3|${at.millisecondsSinceEpoch}|${voice?.id ?? "-"}|$exact|$body';
+}
+
+class ReminderPlan {
+  static const idStart = 720000;
+  static const idEnd = 728000;
+  static const testId = 729000;
+
+  static int idFor(DateTime date, int slot) =>
+      idStart + (DateTime.utc(date.year, date.month, date.day)
+          .millisecondsSinceEpoch ~/ Duration.millisecondsPerDay % 500) * 16 + slot;
+
+  static bool owns(int id) =>
+      (id >= idStart && id < idEnd) || (id >= 710000 && id < 711000);
+
+  /// Each prayer has a stable ID based on its calendar date and slot.
+  /// Keep prayers first when iOS's 64 pending-notification limit is relevant.
+  static List<PlannedReminder> build(
+    PrayerPreferences pref, DateTime instant, {
+    required int days, required tz.Location? deviceZone, required int limit,
+  }) {
+    final prayers = <PlannedReminder>[];
+    final other = <PlannedReminder>[];
+    final prayerZone = pref.prayerZone;
+    if (pref.prayers && prayerZone != null) {
+      final now = tz.TZDateTime.from(instant, prayerZone);
+      for (var d = 0; d < days; d++) {
+        final day = tz.TZDateTime(prayerZone, now.year, now.month, now.day + d);
+        var slot = 0;
+        for (final item in pref.times(day).entries) {
+          final id = idFor(day, slot++);
+          if (!item.value.isAfter(instant)) continue;
+          prayers.add(PlannedReminder(
+            id, 'حان وقت صلاة ${item.key}', 'حي على الصلاة', item.value,
+            prayer: true,
+            voice: pref.adhan
+                ? (item.key == 'الفجر' ? AdhanVoice.fajr : AdhanVoice.selected(pref.adhanVoiceId))
+                : null,
+          ));
+        }
+      }
+    }
+    if (deviceZone != null) {
+      final now = tz.TZDateTime.from(instant, deviceZone);
+      for (var d = 0; d < days; d++) {
+        final day = tz.TZDateTime(deviceZone, now.year, now.month, now.day + d);
+        void add(int slot, int minutes, String title, String body) {
+          final time = tz.TZDateTime(deviceZone, day.year, day.month, day.day,
+              minutes ~/ 60, minutes % 60);
+          if (time.isAfter(instant)) {
+            other.add(PlannedReminder(idFor(day, slot), title, body, time));
+          }
+        }
+        if (pref.adhkar) {
+          add(5, pref.morningMinutes, 'أذكار الصباح', 'حان وقت ورد أذكار الصباح');
+          add(6, pref.eveningMinutes, 'أذكار المساء', 'حان وقت ورد أذكار المساء');
+        }
+        if (pref.sleep) add(7, pref.sleepMinutes, 'أذكار النوم', 'اختم يومك بذكر الله');
+        if (pref.friday && day.weekday == DateTime.friday) {
+          add(8, 9 * 60, 'تذكير الجمعة', 'قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ');
+        }
+        if (pref.daily) add(9, pref.dailyMinutes, 'وردك اليومي', 'اقرأ آية اليوم وحديث اليوم وأكمل وردك');
+        final tomorrow = DateTime(day.year, day.month, day.day + 1);
+        final reason = pref.fastingReason(tomorrow);
+        if (reason != null) add(10, pref.fastingMinutes, 'تذكير بالصيام', 'غدًا صيام $reason لمن استطاع إن شاء الله');
+      }
+    }
+    prayers.sort((a, b) => a.at.compareTo(b.at));
+    other.sort((a, b) => a.at.compareTo(b.at));
+    return [...prayers, ...other].take(limit).toList();
+  }
+}
 
 class Reminders extends ChangeNotifier {
   Reminders._();
@@ -17,16 +99,23 @@ class Reminders extends ChangeNotifier {
   final _plugin = FlutterLocalNotificationsPlugin();
   bool available = false;
   bool exact = false;
+  bool notificationsAllowed = false;
+  bool soundAllowed = true;
   String? zoneName;
   String? error;
   DateTime? scheduledUntil;
+  PlannedReminder? nextPrayer;
+  int pendingPrayers = 0;
   Future<void> _queue = Future.value();
+  bool _registeredOnce = false;
+  final Set<String> _createdChannels = {};
 
   Future<void> init() async {
     tzdata.initializeTimeZones();
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     try {
+      // A device timezone lookup failure must not abort plugin initialization.
       await updateZone();
-      if (!Platform.isAndroid && !Platform.isIOS) return;
       if (Platform.isIOS) {
         final library = await getLibraryDirectory();
         final dir = Directory('${library.path}/Sounds');
@@ -41,7 +130,7 @@ class Reminders extends ChangeNotifier {
           );
         }
       }
-      await _plugin.initialize(
+      final initialized = await _plugin.initialize(
         const InitializationSettings(
           android: AndroidInitializationSettings('ic_notification'),
           iOS: DarwinInitializationSettings(
@@ -51,18 +140,46 @@ class Reminders extends ChangeNotifier {
           ),
         ),
       );
-      available = true;
+      available = initialized != false;
+      await _checkPermissions();
     } catch (e) {
       error = 'تعذر إعداد التنبيهات. تحقق من إعدادات النظام.';
       debugPrint('Notifications init: $e');
     }
   }
 
-  Future<void> updateZone() async {
-    final name = await FlutterTimezone.getLocalTimezone();
-    final zone = tz.getLocation(name);
-    tz.setLocalLocation(zone);
-    zoneName = name;
+  Future<tz.Location?> updateZone() async {
+    final phone = await PrayerPreferences.deviceZone();
+    // The user's chosen prayer location is a safe fallback if the device
+    // cannot provide an IANA ID. Prayer times themselves use that location.
+    final zone = phone ?? PrayerPreferences.instance.prayerZone;
+    zoneName = zone?.name;
+    if (zone != null) tz.setLocalLocation(zone);
+    return zone;
+  }
+
+  Future<void> _checkPermissions() async {
+    if (Platform.isAndroid) {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()!;
+      notificationsAllowed = await android.areNotificationsEnabled() ?? false;
+      exact = await android.canScheduleExactNotifications() ?? false;
+      soundAllowed = true;
+      // Respect user settings; warn if an existing adhan channel is muted.
+      try {
+        final channels = await android.getNotificationChannels() ?? [];
+        final selected = AdhanVoice.selected(PrayerPreferences.instance.adhanVoiceId);
+        final ids = {'noor_adhan_${selected.id}_v3', 'noor_adhan_${AdhanVoice.fajr.id}_v3'};
+        soundAllowed = !channels.any((channel) => ids.contains(channel.id) &&
+            (!channel.playSound || channel.importance == Importance.none));
+      } catch (e) { debugPrint('Notification channel status: $e'); }
+    } else if (Platform.isIOS) {
+      final ios = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()!;
+      final status = await ios.checkPermissions();
+      notificationsAllowed = status?.isEnabled ?? false;
+      soundAllowed = status?.isSoundEnabled ?? false;
+      // iOS does not need Android's exact alarm permission.
+      exact = true;
+    }
   }
 
   bool _mediaPermissionAsked = false;
@@ -79,204 +196,163 @@ class Reminders extends ChangeNotifier {
 
   Future<bool> requestPermissions() async {
     if (!available) return false;
-    bool allowed = true;
     if (Platform.isAndroid) {
-      final android = _plugin
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()!;
-      allowed = await android.requestNotificationsPermission() ?? true;
-      if (allowed) {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()!;
+      if (await android.areNotificationsEnabled() != true) {
+        await android.requestNotificationsPermission();
+      }
+      if (await android.areNotificationsEnabled() == true &&
+          await android.canScheduleExactNotifications() != true) {
         await android.requestExactAlarmsPermission();
-        exact = await android.canScheduleExactNotifications() ?? false;
       }
     } else if (Platform.isIOS) {
-      allowed =
-          await _plugin
-              .resolvePlatformSpecificImplementation<
-                IOSFlutterLocalNotificationsPlugin
-              >()!
-              .requestPermissions(alert: true, badge: true, sound: true) ??
-          false;
+      await _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()!
+          .requestPermissions(alert: true, badge: true, sound: true);
     }
+    await _checkPermissions();
     notifyListeners();
-    return allowed;
+    return notificationsAllowed;
   }
 
-  Future<void> refresh() {
-    // Serialize requests when settings are changed or the app is resumed.
-    _queue = _queue.catchError((Object _) {}).then((_) => _rebuild());
+  Future<void> refresh({bool force = false}) {
+    _queue = _queue.catchError((Object _) {}).then((_) => _rebuild(force: force));
     return _queue;
   }
 
-  static const _idStart = 710000;
-  static const _idEnd = 711000;
+  NotificationDetails _details(PlannedReminder item) {
+    final voice = item.voice;
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        voice != null ? 'noor_adhan_${voice.id}_v3' : item.prayer ? 'noor_prayers' : 'noor_reminders',
+        voice?.name ?? (item.prayer ? 'الصلاة' : 'تذكيرات نور'),
+        channelDescription: voice != null ? 'أذان الصلاة بصوت المؤذن المحدد' : 'تنبيهات العبادة اليومية',
+        importance: Importance.high,
+        priority: Priority.high,
+        sound: voice == null ? null : RawResourceAndroidNotificationSound(voice.rawName),
+        audioAttributesUsage: voice == null ? AudioAttributesUsage.notification : AudioAttributesUsage.alarm,
+        playSound: true,
+        icon: 'ic_notification',
+      ),
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentSound: true,
+        sound: voice?.caf,
+      ),
+    );
+  }
 
-  Future<void> _rebuild() async {
+  Future<void> _schedule(PlannedReminder item) async {
+    final voice = item.voice;
+    if (Platform.isAndroid && voice != null && !_createdChannels.contains(voice.id)) {
+      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()!;
+      await android.createNotificationChannel(AndroidNotificationChannel(
+        'noor_adhan_${voice.id}_v3', voice.name,
+        description: 'أذان الصلاة بصوت المؤذن المحدد',
+        importance: Importance.high,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound(voice.rawName),
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+      ));
+      _createdChannels.add(voice.id);
+    }
+    await _plugin.zonedSchedule(
+      item.id, item.title, item.body, item.at, _details(item),
+      androidScheduleMode: exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+      payload: item.payload(exact),
+    );
+  }
+
+  Future<void> testAdhan() async {
+    if (!available) throw StateError('خدمة التنبيهات غير متاحة.');
+    if (!await requestPermissions()) {
+      throw StateError('امنح إذن الإشعارات من إعدادات الهاتف.');
+    }
+    if (!exact && Platform.isAndroid) {
+      throw StateError('امنح إذن المنبهات والتذكيرات الدقيقة أولًا ثم اضغط اختبار الأذان.');
+    }
+    if (!soundAllowed) throw StateError('فعّل أصوات الإشعارات للتطبيق من إعدادات الهاتف.');
+    final voice = AdhanVoice.selected(PrayerPreferences.instance.adhanVoiceId);
+    if (!voice.installed) throw StateError('ملف صوت الأذان غير موجود.');
+    final at = tz.TZDateTime.now(tz.UTC).add(const Duration(seconds: 15));
+    await _plugin.cancel(ReminderPlan.testId);
+    final item = PlannedReminder(ReminderPlan.testId, 'اختبار أذان نور', 'تنبيه تجريبي وليس موعد صلاة', at,
+        prayer: true, voice: voice);
+    await _schedule(item);
+    final pending = await _plugin.pendingNotificationRequests();
+    if (!pending.any((p) => p.id == item.id && p.payload == item.payload(exact))) {
+      throw StateError('لم يؤكد النظام تسجيل تنبيه الاختبار.');
+    }
+  }
+
+  Future<void> _rebuild({bool force = false}) async {
     if (!available) return;
     final pref = PrayerPreferences.instance;
     try {
-      await updateZone();
-      final pending = await _plugin.pendingNotificationRequests();
-      for (final notification in pending) {
-        if (notification.id >= _idStart && notification.id < _idEnd) {
-          await _plugin.cancel(notification.id);
+      final zone = await updateZone();
+      final oldExact = exact;
+      await _checkPermissions();
+      final mustRegister = force || !_registeredOnce || oldExact != exact;
+      final before = await _plugin.pendingNotificationRequests();
+      final old = {for (final item in before) item.id: item.payload};
+      final plan = pref.enabled && notificationsAllowed
+          ? ReminderPlan.build(pref, DateTime.now(),
+              days: Platform.isIOS ? 6 : 30, deviceZone: zone, limit: Platform.isIOS ? 60 : 500)
+          : <PlannedReminder>[];
+      final ids = plan.map((r) => r.id).toSet();
+      // Cancel only obsolete IDs (including those from v1.4). Preserve valid
+      // alarms on each resume, so returning from permissions cannot wipe them.
+      for (final item in before) {
+        if (ReminderPlan.owns(item.id) && !ids.contains(item.id)) {
+          await _plugin.cancel(item.id);
         }
       }
-      scheduledUntil = null;
+      int failed = 0;
+      for (final item in plan) {
+        if (!item.at.isAfter(DateTime.now())) continue;
+        if (!mustRegister && old[item.id] == item.payload(exact)) continue;
+        try {
+          await _schedule(item);
+        } catch (e) {
+          // Permission may have changed while scheduling. Keep other alerts.
+          failed++;
+          debugPrint('Reminder ${item.id}: $e');
+        }
+      }
+      final scheduled = await _plugin.pendingNotificationRequests();
+      final payloads = {for (final p in scheduled) p.id: p.payload};
+      final confirmed = plan.where((item) =>
+          item.at.isAfter(DateTime.now()) && payloads[item.id] == item.payload(exact)).toList();
+      final confirmedPrayers = confirmed.where((item) => item.prayer).toList()
+        ..sort((a, b) => a.at.compareTo(b.at));
+      _registeredOnce = failed == 0;
+      pendingPrayers = confirmedPrayers.length;
+      nextPrayer = confirmedPrayers.isEmpty ? null : confirmedPrayers.first;
+      final byDate = confirmed.toList()..sort((a, b) => a.at.compareTo(b.at));
+      scheduledUntil = byDate.isEmpty ? null : byDate.last.at;
       if (!pref.enabled) {
         error = null;
-        notifyListeners();
-        return;
+      } else if (!notificationsAllowed) {
+        error = 'الإشعارات مرفوضة في إعدادات الهاتف.';
+      } else if (pref.prayers && pref.place == null) {
+        error = 'حدّد موقعك أولًا لجدولة الصلوات.';
+      } else if (pref.prayers && pendingPrayers == 0) {
+        error = 'لم يؤكد النظام جدولة أي صلاة. أعد تحديد الموقع وجدد الجدولة.';
+      } else if (failed > 0 || confirmed.length < plan.where((item) => item.at.isAfter(DateTime.now())).length) {
+        error = 'بعض التنبيهات لم تُجدول. أعد الجدولة بعد مراجعة الأذونات.';
+      } else if (zone == null) {
+        error = 'تعذر معرفة المنطقة الزمنية للهاتف؛ اضبطها تلقائيًا.';
+      } else if (pref.prayers && pref.adhan && !soundAllowed) {
+        error = 'تنبيهات الصلاة مجدولة لكن صوت إشعارات التطبيق مغلق.';
+      } else {
+        error = null;
       }
-      if (Platform.isAndroid) {
-        exact =
-            await _plugin
-                .resolvePlatformSpecificImplementation<
-                  AndroidFlutterLocalNotificationsPlugin
-                >()!
-                .canScheduleExactNotifications() ??
-            false;
-      }
-      var id = _idStart;
-      final days = Platform.isIOS ? 6 : 30;
-      final now = tz.TZDateTime.now(tz.local);
-      final prayerZone = pref.prayerZone;
-      final pNow = prayerZone == null ? null : tz.TZDateTime.now(prayerZone);
-
-      Future<void> schedule(
-        String title,
-        String body,
-        tz.TZDateTime date, {
-        bool prayer = false,
-        bool fajr = false,
-      }) async {
-        if (Platform.isIOS && id - _idStart >= 60) return;
-        if (!date.isAfter(tz.TZDateTime.now(date.location))) return;
-        final sound = prayer && pref.adhan;
-        final voice = fajr ? AdhanVoice.fajr : AdhanVoice.selected(pref.adhanVoiceId);
-        final details = NotificationDetails(
-          android: AndroidNotificationDetails(
-            sound
-                ? 'noor_adhan_${voice.id}_v2'
-                : prayer
-                ? 'noor_prayers'
-                : 'noor_reminders',
-            sound
-                ? voice.name
-                : prayer
-                ? 'الصلاة'
-                : 'تذكيرات نور',
-            channelDescription: sound
-                ? 'تنبيه وقت الصلاة بصوت الأذان'
-                : 'تنبيهات العبادة اليومية',
-            importance: Importance.high,
-            priority: Priority.high,
-            sound: sound
-                ? RawResourceAndroidNotificationSound(
-                    voice.rawName,
-                  )
-                : null,
-            playSound: true,
-            icon: 'ic_notification',
-          ),
-          iOS: DarwinNotificationDetails(
-            presentAlert: true,
-            presentSound: true,
-            sound: sound
-                ? voice.caf
-                : null,
-          ),
-        );
-        await _plugin.zonedSchedule(
-          id++,
-          title,
-          body,
-          date,
-          details,
-          androidScheduleMode: exact
-              ? AndroidScheduleMode.exactAllowWhileIdle
-              : AndroidScheduleMode.inexactAllowWhileIdle,
-          payload: prayer ? 'prayer' : 'daily',
-        );
-      }
-
-      for (int day = 0; day < days; day++) {
-        final localDate = tz.TZDateTime(
-          tz.local,
-          now.year,
-          now.month,
-          now.day + day,
-        );
-        tz.TZDateTime at(int minutes) => tz.TZDateTime(
-          tz.local,
-          localDate.year,
-          localDate.month,
-          localDate.day,
-          minutes ~/ 60,
-          minutes % 60,
-        );
-        if (pref.prayers && pNow != null && prayerZone != null) {
-          final date = tz.TZDateTime(
-            prayerZone,
-            pNow.year,
-            pNow.month,
-            pNow.day + day,
-          );
-          // Prayers are astronomical calculations, not the phone's UTC offset.
-          final times = pref.times(date);
-          for (final item in times.entries) {
-            await schedule(
-              'حان وقت صلاة ${item.key}',
-              'حي على الصلاة',
-              item.value,
-              prayer: true,
-              fajr: item.key == 'الفجر',
-            );
-          }
-        }
-        if (pref.adhkar) {
-          await schedule(
-            'أذكار الصباح',
-            'حان وقت ورد أذكار الصباح',
-            at(pref.morningMinutes),
-          );
-          await schedule(
-            'أذكار المساء',
-            'حان وقت ورد أذكار المساء',
-            at(pref.eveningMinutes),
-          );
-        }
-        if (pref.sleep) {
-          await schedule('أذكار النوم', 'اختم يومك بذكر الله', at(pref.sleepMinutes));
-        }
-        if (pref.friday && localDate.weekday == DateTime.friday) {
-          await schedule('تذكير الجمعة', 'قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ', at(9 * 60));
-        }
-        if (pref.daily) {
-          await schedule(
-            'وردك اليومي',
-            'اقرأ آية اليوم وحديث اليوم وأكمل وردك',
-            at(pref.dailyMinutes),
-          );
-        }
-        final tomorrow = DateTime(
-          localDate.year,
-          localDate.month,
-          localDate.day + 1,
-        );
-        final reason = pref.fastingReason(tomorrow);
-        if (reason != null) {
-          await schedule(
-            'تذكير بالصيام',
-            'غدًا صيام $reason لمن استطاع إن شاء الله',
-            at(pref.fastingMinutes),
-          );
-        }
-      }
-      scheduledUntil = DateTime(now.year, now.month, now.day + days - 1);
-      error = null;
     } catch (e) {
+      _registeredOnce = false;
+      nextPrayer = null;
+      pendingPrayers = 0;
+      scheduledUntil = null;
       error = 'لم تكتمل جدولة التنبيهات. راجع أذونات الهاتف والموقع ثم أعد الجدولة.';
       debugPrint('Reminder scheduling: $e');
     }

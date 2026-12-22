@@ -231,12 +231,13 @@ class _ReciterScreenState extends State<ReciterScreen> {
 class RecordingTile extends StatelessWidget {
   const RecordingTile({
     super.key, required this.uri, required this.title, required this.subtitle,
-    required this.onPlay, this.leading,
+    required this.onPlay, this.leading, this.assetPath,
   });
   final Uri uri;
   final String title, subtitle;
   final Future<void> Function() onPlay;
   final Widget? leading;
+  final String? assetPath;
 
   Future<void> _play(BuildContext context) async {
     try {
@@ -252,7 +253,7 @@ class RecordingTile extends StatelessWidget {
 
   Future<void> _download(BuildContext context) async {
     try {
-      await QuranDownloads.instance.download(uri);
+      await QuranDownloads.instance.download(uri, assetPath: assetPath);
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم حفظ التسجيل للاستماع بدون إنترنت')),
       );
@@ -272,7 +273,9 @@ class RecordingTile extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('حذف التحميل؟'),
-        content: Text('سيتم حذف "$title" من الهاتف فقط، ويمكنك تحميله لاحقًا.'),
+        content: Text(assetPath != null
+            ? 'سيُحذف التسجيل من قائمة التحميلات، ويظل التسجيل الأصلي متاحًا داخل التطبيق.'
+            : 'سيتم حذف "$title" من الهاتف فقط، ويمكنك تحميله لاحقًا.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
@@ -312,7 +315,7 @@ class RecordingTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-              if (saved) Text('محفوظ • بدون إنترنت',
+              if (saved || assetPath != null) Text(saved ? 'محفوظ • بدون إنترنت' : 'متاح بدون إنترنت',
                 style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12)),
               if (running != null) ...[
                 Text(running.cancelled ? 'جارٍ الإلغاء…' : pct == null
@@ -330,7 +333,7 @@ class RecordingTile extends StatelessWidget {
               onPressed: () => _play(context),
             ),
             IconButton(
-              tooltip: running != null ? 'إلغاء التحميل' : saved ? 'حذف التحميل' : 'تحميل التسجيل',
+              tooltip: running != null ? 'إلغاء التحميل' : saved ? 'حذف التحميل' : assetPath != null ? 'حفظ في التحميلات' : 'تحميل التسجيل',
               icon: Icon(running != null ? Icons.cancel_outlined : saved ? Icons.download_done : Icons.download_outlined),
               onPressed: running != null
                 ? (running.cancelled ? null : () => downloads.cancel(uri))
@@ -385,7 +388,7 @@ class DownloadedAudioScreen extends StatelessWidget {
                 for (final track in savedTracks)
                   RecordingTile(
                     key: ValueKey(track.uri), uri: track.uri,
-                    title: track.title, subtitle: track.artist,
+                    title: track.title, subtitle: track.artist, assetPath: track.asset,
                     onPlay: () => DevotionalCatalog.play(savedTracks, track),
                   ),
               ]);

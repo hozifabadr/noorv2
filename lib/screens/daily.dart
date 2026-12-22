@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_compass/flutter_compass.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -731,10 +732,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
   }
 
   Future<void> _locate() => _run(() async {
-        final zone = reminders.zoneName;
-        if (zone == null)
-          throw StateError('لم يمكن تحديد المنطقة الزمنية للهاتف');
-        await prefs.locate(zone);
+        await prefs.locate();
       });
 
   Future<void> _manual() async {
@@ -869,6 +867,16 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   onPressed: busy ? null : _manual,
                   child: const Text('اختيار مدينة'),
                 ),
+                TextButton.icon(
+                  onPressed: busy ? null : () async { await Geolocator.openLocationSettings(); },
+                  icon: const Icon(Icons.location_searching),
+                  label: const Text('إعدادات GPS'),
+                ),
+                TextButton.icon(
+                  onPressed: busy ? null : () async { await Geolocator.openAppSettings(); },
+                  icon: const Icon(Icons.settings_outlined),
+                  label: const Text('أذونات التطبيق'),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -920,8 +928,28 @@ class _ReminderScreenState extends State<ReminderScreen> {
               Text(
                 'تمت الجدولة حتى ${DailyStore.dayKey(reminders.scheduledUntil!)}. افتح التطبيق دوريًا لتجديد التنبيهات.',
               ),
-            if (prefs.enabled && !reminders.exact)
-              const Text('قد يتأخر الإشعار حسب أذونات النظام وتوفير البطارية.'),
+            if (prefs.enabled && !reminders.notificationsAllowed)
+              const Text('إذن الإشعارات غير متاح. افتح أذونات التطبيق.'),
+            if (prefs.enabled && !reminders.exact) ...[
+              const Text('إذن المنبهات الدقيقة غير متاح؛ قد يتأخر الأذان.'),
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => _run(() async {
+                  await reminders.requestPermissions();
+                }),
+                icon: const Icon(Icons.alarm_on),
+                label: const Text('تفعيل المنبهات في الموعد المحدد'),
+              ),
+            ],
+            if (prefs.enabled && prefs.prayers && reminders.nextPrayer != null)
+              Card(child: ListTile(
+                leading: const Icon(Icons.alarm_on_outlined),
+                title: Text(reminders.nextPrayer!.title),
+                subtitle: Text(
+                  '${DailyStore.dayKey(reminders.nextPrayer!.at)} • '
+                  '${_clock(context, reminders.nextPrayer!.at)}\n'
+                  '${reminders.pendingPrayers} صلاة مسجلة في جدول التنبيهات',
+                ),
+              )),
             _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
             _switch(
               'صوت الأذان عند الصلاة',
@@ -933,6 +961,17 @@ class _ReminderScreenState extends State<ReminderScreen> {
             const Text('الأصوات المتوفرة محليًا تُستخدم لتنبيه الصلاة دون إنترنت. أذان الفجر له تسجيل منفصل.'),
             for (final voice in AdhanVoice.voices) _voiceTile(voice),
             _voiceTile(AdhanVoice.fajr, fajr: true),
+            FilledButton.icon(
+              onPressed: busy ? null : () => _run(() async {
+                await reminders.testAdhan();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم تسجيل تنبيه الاختبار. اقفل الشاشة وانتظر 15 ثانية.')),
+                );
+              }, refresh: false),
+              icon: const Icon(Icons.alarm),
+              label: const Text('اختبار الأذان بعد 15 ثانية'),
+            ),
+            const Text('اختبر التنبيه والشاشة مقفولة. تأكد أن صوت المنبه والإشعارات مسموع.'),
             const Divider(),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[
@@ -995,7 +1034,8 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   ? null
                   : () => _run(() async {
                         if (prefs.enabled) await reminders.requestPermissions();
-                      }),
+                        await reminders.refresh(force: true);
+                      }, refresh: false),
               icon: const Icon(Icons.refresh),
               label: const Text('تجديد جدولة الإشعارات'),
             ),
@@ -1037,12 +1077,10 @@ class _QiblaScreenState extends State<QiblaScreen> {
   Future<void> locate() async {
     setState(() => busy = true);
     try {
-      final zone = Reminders.instance.zoneName;
-      if (zone == null) throw StateError('تعذر تحديد المنطقة الزمنية');
-      await PrayerPreferences.instance.locate(zone);
+      await PrayerPreferences.instance.locate();
       await Reminders.instance.refresh();
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحديد الموقع، تحقق من GPS والأذونات')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is StateError ? e.message.toString() : 'تعذر تحديد الموقع، تحقق من GPS والأذونات')));
     } finally {
       if (mounted) setState(() => busy = false);
     }

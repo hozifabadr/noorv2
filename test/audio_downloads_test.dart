@@ -26,6 +26,10 @@ void main() {
     expect(catalog.map((t) => t.category).toSet(), containsAll(['ابتهال', 'مديح']));
     expect(catalog.map((t) => t.uri).toSet().length, catalog.length);
     expect(catalog.every((t) => t.uri.scheme == 'https'), isTrue);
+    for (final track in catalog) {
+      final data = await rootBundle.load(track.asset);
+      expect(data.lengthInBytes, greaterThan(10000));
+    }
   });
 
   test('مفاتيح التحميل ثابتة وتفرق بين نُسخ التلاوة', () {
