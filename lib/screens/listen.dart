@@ -7,6 +7,7 @@ import '../services/audio.dart';
 import '../services/downloads.dart';
 import 'devotional.dart';
 import 'common.dart';
+import 'playlists.dart' as playlist_ui;
 
 class ListenScreen extends StatefulWidget {
   const ListenScreen({super.key});
@@ -17,7 +18,7 @@ class ListenScreen extends StatefulWidget {
 
 class _ListenScreenState extends State<ListenScreen> {
   late final Future<List<Reciter>> _reciters = QuranAudio.fetchReciters();
-  RecitationType _type = RecitationType.murattal;
+  RecitationType _type = RecitationType.muallim;
   String _query = '';
 
   @override
@@ -26,6 +27,11 @@ class _ListenScreenState extends State<ListenScreen> {
       appBar: AppBar(
         title: const Text('الاستماع'),
         actions: [
+          IconButton(
+            tooltip: 'قوائم التشغيل',
+            icon: const Icon(Icons.queue_music),
+            onPressed: () => open(context, const playlist_ui.PlaylistsScreen()),
+          ),
           IconButton(
             tooltip: 'التحميلات',
             icon: const Icon(Icons.download_done),
@@ -332,6 +338,14 @@ class RecordingTile extends StatelessWidget {
               icon: const Icon(Icons.play_arrow),
               onPressed: () => _play(context),
             ),
+            if (saved)
+              IconButton(
+                tooltip: 'إضافة إلى قائمة تشغيل',
+                icon: const Icon(Icons.playlist_add),
+                onPressed: () => playlist_ui.showAddToPlaylist(
+                  context, uri: uri, title: title, subtitle: subtitle,
+                ),
+              ),
             IconButton(
               tooltip: running != null ? 'إلغاء التحميل' : saved ? 'حذف التحميل' : assetPath != null ? 'حفظ في التحميلات' : 'تحميل التسجيل',
               icon: Icon(running != null ? Icons.cancel_outlined : saved ? Icons.download_done : Icons.download_outlined),
@@ -352,7 +366,10 @@ class DownloadedAudioScreen extends StatelessWidget {
   final Future<List<Reciter>> reciters;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('التحميلات')),
+    appBar: AppBar(title: const Text('التحميلات'), actions: [
+      IconButton(tooltip: 'قوائم التشغيل', icon: const Icon(Icons.queue_music),
+        onPressed: () => open(context, const playlist_ui.PlaylistsScreen())),
+    ]),
     bottomNavigationBar: const SafeArea(child: MiniPlayer()),
     body: Loader<List<Reciter>>(
       future: reciters,

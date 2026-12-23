@@ -12,6 +12,7 @@ import 'reminders.dart';
 import 'downloads.dart';
 import 'ayah_reciters.dart';
 import '../data/repository.dart';
+import 'playlists.dart';
 
 enum RecitationType {
   murattal('ترتيل'),
@@ -181,6 +182,35 @@ class QuranAudio {
         extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
       );
       sources.add(AudioSource.uri(uri, tag: item));
+    }
+    await player.setLoopMode(LoopMode.off);
+    await player.setShuffleModeEnabled(false);
+    await player.setAudioSources(sources, initialIndex: 0);
+    await handler.play();
+  }
+
+  /// Play a user playlist using only files already saved on this device.
+  static Future<void> playPlaylist(List<PlaylistEntry> entries) async {
+    final downloads = QuranDownloads.instance;
+    await downloads.init();
+    await Reminders.instance.requestMediaPermissionOnce();
+    final sources = <AudioSource>[];
+    for (final entry in entries) {
+      final uri = Uri.tryParse(entry.uri);
+      if (uri == null) continue;
+      final file = downloads.localFile(uri);
+      if (file == null || !await file.exists()) continue;
+      final tag = MediaItem(
+        id: entry.uri,
+        title: entry.title,
+        album: 'قوائم تشغيل نور',
+        artist: entry.subtitle,
+        artUri: _artwork,
+      );
+      sources.add(AudioSource.file(file.path, tag: tag));
+    }
+    if (sources.isEmpty) {
+      throw StateError('لا توجد تسجيلات محمّلة ومتاحة في هذه القائمة');
     }
     await player.setLoopMode(LoopMode.off);
     await player.setShuffleModeEnabled(false);
