@@ -9,6 +9,8 @@ import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart';
 import 'reminders.dart';
 import 'downloads.dart';
+import 'ayah_reciters.dart';
+import '../data/repository.dart';
 
 enum RecitationType {
   murattal('ترتيل'),
@@ -143,6 +145,26 @@ class QuranAudio {
       return hafs != 0 ? hafs : a.moshaf.compareTo(b.moshaf);
     });
     return reciters;
+  }
+
+  /// Play exactly the selected ayah using the same background media session.
+  /// The list contains one item, so it cannot advance into a neighbouring ayah.
+  static Future<void> playAyah(AyahReciter reciter, Surah surah, int ayah) async {
+    if (ayah < 1 || ayah > surah.verses.length) {
+      throw ArgumentError.value(ayah, 'ayah');
+    }
+    final uri = reciter.urlFor(surah.id, ayah);
+    await Reminders.instance.requestMediaPermissionOnce();
+    final item = MediaItem(
+      id: uri.toString(),
+      title: 'سورة ${surah.name} · الآية $ayah',
+      album: 'القرآن الكريم · تلاوة آية',
+      artist: reciter.label,
+      artUri: _artwork,
+      extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
+    );
+    await player.setAudioSource(AudioSource.uri(uri, tag: item));
+    await handler.play();
   }
 
   static Future<void> play(

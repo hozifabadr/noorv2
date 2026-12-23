@@ -972,6 +972,10 @@ class _ReminderScreenState extends State<ReminderScreen> {
               label: const Text('اختبار الأذان بعد 15 ثانية'),
             ),
             const Text('اختبر التنبيه والشاشة مقفولة. تأكد أن صوت المنبه والإشعارات مسموع.'),
+            if (Theme.of(context).platform == TargetPlatform.android)
+              const Text('عند ظهور إشعار الأذان وسّعه واضغط «إيقاف الأذان». التحكم في الصوت عند قفل الشاشة أو استخدام زر الباور يرجع إلى نظام الهاتف.'),
+            if (Theme.of(context).platform == TargetPlatform.iOS)
+              const Text('على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.'),
             const Divider(),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[

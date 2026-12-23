@@ -10,6 +10,10 @@ import 'package:timezone/timezone.dart' as tz;
 import 'prayer.dart';
 import 'adhan.dart';
 
+// Android cancels the current notification in its native action receiver.
+@pragma('vm:entry-point')
+void reminderActionBackground(NotificationResponse response) {}
+
 class PlannedReminder {
   const PlannedReminder(this.id, this.title, this.body, this.at,
       {this.prayer = false, this.voice});
@@ -20,7 +24,7 @@ class PlannedReminder {
   final AdhanVoice? voice;
 
   String payload(bool exact) =>
-      'noor3|${at.millisecondsSinceEpoch}|${voice?.id ?? "-"}|$exact|$body';
+      'noor4|${at.millisecondsSinceEpoch}|${voice?.id ?? "-"}|$exact|$body';
 }
 
 class ReminderPlan {
@@ -139,6 +143,7 @@ class Reminders extends ChangeNotifier {
             requestSoundPermission: false,
           ),
         ),
+        onDidReceiveBackgroundNotificationResponse: reminderActionBackground,
       );
       available = initialized != false;
       await _checkPermissions();
@@ -232,6 +237,14 @@ class Reminders extends ChangeNotifier {
         audioAttributesUsage: voice == null ? AudioAttributesUsage.notification : AudioAttributesUsage.alarm,
         playSound: true,
         icon: 'ic_notification',
+        actions: voice == null ? null : const [
+          AndroidNotificationAction(
+            'stop_adhan',
+            'إيقاف الأذان',
+            cancelNotification: true,
+            showsUserInterface: false,
+          ),
+        ],
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,

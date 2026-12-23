@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'ayah_reciters.dart';
 
 /// المظهر، حجم الخط وآخر موضع قراءة.
 class Settings {
@@ -7,7 +8,9 @@ class Settings {
   static final lastPage = ValueNotifier<int?>(null);
   static final fontSize = ValueNotifier<double>(26);
   static final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
+  static final startupDuaSound = ValueNotifier<bool>(true);
   static final nightMushaf = ValueNotifier<bool>(true);
+  static final favoriteAyahReciter = ValueNotifier<AyahReciter>(AyahReciter.all.first);
 
   static Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
@@ -19,6 +22,21 @@ class Settings {
       _ => ThemeMode.system,
     };
     nightMushaf.value = _prefs.getBool('nightMushaf') ?? true;
+    startupDuaSound.value = _prefs.getBool('startupDuaSound') ?? true;
+    favoriteAyahReciter.value = AyahReciter.byId(_prefs.getString('favoriteAyahReciter'));
+  }
+
+  static Future<void> setFavoriteAyahReciter(AyahReciter reciter) async {
+    final recognized = AyahReciter.byId(reciter.id);
+    if (!await _prefs.setString('favoriteAyahReciter', recognized.id)) {
+      throw StateError('Could not save preferred reciter');
+    }
+    favoriteAyahReciter.value = recognized;
+  }
+
+  static Future<void> setStartupDuaSound(bool enabled) async {
+    await _prefs.setBool('startupDuaSound', enabled);
+    startupDuaSound.value = enabled;
   }
 
   static Future<void> setThemeMode(ThemeMode mode) async {

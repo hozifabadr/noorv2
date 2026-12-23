@@ -108,6 +108,12 @@ void _android() {
       </receiver>
     </application>''');
   }
+  if (!s.contains('com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"')) {
+    s = s.replaceFirst('</application>', """
+      <receiver android:exported="false"
+        android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"/>
+    </application>""");
+  }
   // Fail early in CI rather than silently packaging an app without media controls.
   for (final required in [
     'com.ryanheise.audioservice.AudioServiceActivity',
@@ -122,6 +128,7 @@ void _android() {
     'android.permission.RECEIVE_BOOT_COMPLETED"',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
+    'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"',
   ]) {
     if (!s.contains(required)) throw StateError('Android media configuration missing: $required');
   }

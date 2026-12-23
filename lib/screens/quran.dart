@@ -9,6 +9,8 @@ import '../services/daily_store.dart';
 import 'tafsir.dart';
 import 'common.dart';
 import 'appearance.dart';
+import 'ayah_actions.dart';
+import 'listen.dart' show MiniPlayer;
 
 
 class QuranScreen extends StatefulWidget {
@@ -54,6 +56,7 @@ class _QuranScreenState extends State<QuranScreen> {
       appBar: AppBar(
         title: const Text('مصحف المدينة النبوية'),
         actions: [
+          const AyahReciterButton(),
           IconButton(
             tooltip: 'البحث في الآيات',
             icon: const Icon(Icons.search),
@@ -288,7 +291,9 @@ class _MushafReaderState extends State<MushafReader> {
           PopupMenuButton<String>(
             tooltip: 'خيارات المصحف',
             onSelected: (value) async {
-              if (value == 'appearance') {
+              if (value == 'ayahReciter') {
+                await chooseFavoriteAyahReciter(context);
+              } else if (value == 'appearance') {
                 await showAppearanceSheet(context);
               } else if (value == 'page') {
                 await _choosePage();
@@ -306,6 +311,7 @@ class _MushafReaderState extends State<MushafReader> {
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'ayahReciter', child: Text('القارئ المفضل للآيات')),
               const PopupMenuItem(value: 'appearance', child: Text('المظهر والوضع الليلي')),
               const PopupMenuItem(
                   value: 'page', child: Text('انتقال إلى صفحة')),
@@ -339,6 +345,7 @@ class _MushafReaderState extends State<MushafReader> {
               ),
             ),
           ),
+          const MiniPlayer(),
           SafeArea(
             top: false,
             child: Row(
@@ -388,7 +395,22 @@ class DigitalMushafPage extends StatelessWidget {
   final MushafIndex index;
   final int page;
 
-  void showVerse(BuildContext context, Surah surah, int ayah) {
+  Future<void> showVerse(BuildContext context, Surah surah, int ayah) async {
+    final action = await showAyahActions(context, surah, ayah);
+    if (!context.mounted) return;
+    switch (action) {
+      case AyahAction.tafsir:
+        _showTafsir(context, surah, ayah);
+        return;
+      case AyahAction.listen:
+        await listenToAyah(context, surah, ayah);
+        return;
+      case null:
+        return;
+    }
+  }
+
+  void _showTafsir(BuildContext context, Surah surah, int ayah) {
     showModalBottomSheet<void>(
       context: context, isScrollControlled: true, showDragHandle: true,
       builder: (context) => SafeArea(child: SizedBox(

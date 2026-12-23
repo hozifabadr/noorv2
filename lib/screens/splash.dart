@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
 
 import 'home.dart';
+import '../services/settings.dart';
 import '../theme/noor_wordmark.dart';
+
+const startupDua = 'اللَّهُمَّ اغْفِرْ لِلْمُسْلِمِينَ وَالْمُسْلِمَاتِ، وَالْمُؤْمِنِينَ وَالْمُؤْمِنَاتِ، الْأَحْيَاءِ مِنْهُمْ، وَارْحَمِ الْأَمْوَاتَ.';
 
 class NoorSplash extends StatefulWidget {
   const NoorSplash({super.key});
@@ -11,20 +17,24 @@ class NoorSplash extends StatefulWidget {
 }
 
 class _NoorSplashState extends State<NoorSplash>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _animation;
   bool _started = false;
+  bool _leaving = false;
+  bool _visualDone = false;
+  bool _audioDone = false;
+  AudioPlayer? _voice;
+  Timer? _deadline;
+  Timer? _minimum;
 
   @override
   void initState() {
     super.initState();
-    _animation =
-        AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 1800),
-        )..addStatusListener((status) {
-          if (status == AnimationStatus.completed) _finish();
-        });
+    WidgetsBinding.instance.addObserver(this);
+    _animation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
   }
 
   @override
@@ -33,14 +43,54 @@ class _NoorSplashState extends State<NoorSplash>
     if (_started) return;
     _started = true;
     if (MediaQuery.disableAnimationsOf(context)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _finish());
+      _animation.value = 1;
     } else {
       _animation.forward();
     }
+    // Keep the words visible long enough to read even on a silent launch.
+    _minimum = Timer(const Duration(seconds: 4), () {
+      _visualDone = true;
+      _tryFinish();
+    });
+    _deadline = Timer(const Duration(seconds: 16), _finish);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _leaving) return;
+      if (Settings.startupDuaSound.value) {
+        unawaited(_playDua());
+      } else {
+        _audioDone = true;
+        _tryFinish();
+      }
+    });
+  }
+
+  Future<void> _playDua() async {
+    try {
+      final player = AudioPlayer();
+      _voice = player;
+      await player.setAsset('assets/audio/startup_dua.mp3');
+      if (!mounted || _leaving || !identical(_voice, player)) return;
+      await player.play();
+    } catch (e) {
+      debugPrint('Startup dua: $e');
+    } finally {
+      _audioDone = true;
+      _tryFinish();
+    }
+  }
+
+  void _tryFinish() {
+    if (_visualDone && _audioDone) _finish();
   }
 
   void _finish() {
-    if (!mounted) return;
+    if (!mounted || _leaving) return;
+    _leaving = true;
+    _minimum?.cancel();
+    _deadline?.cancel();
+    final player = _voice;
+    _voice = null;
+    if (player != null) unawaited(player.dispose());
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         pageBuilder: (_, __, ___) => const HomeScreen(),
@@ -54,56 +104,91 @@ class _NoorSplashState extends State<NoorSplash>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The greeting is for a fresh foreground launch, not background audio.
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _finish();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _minimum?.cancel();
+    _deadline?.cancel();
+    final player = _voice;
+    _voice = null;
+    if (player != null) unawaited(player.dispose());
     _animation.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    const gold = Color(0xFFF7E3A5);
     return Scaffold(
       backgroundColor: const Color(0xFF103F32),
       body: SafeArea(
         child: Center(
-          child: AnimatedBuilder(
-            animation: _animation,
-            builder: (_, __) {
-              final mark = Curves.easeOutCubic.transform(
-                (_animation.value / 0.32).clamp(0.0, 1.0).toDouble(),
-              );
-              final reveal = Curves.easeInOut.transform(
-                ((_animation.value - 0.23) / 0.57).clamp(0.0, 1.0).toDouble(),
-              );
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Opacity(
-                    opacity: mark,
-                    child: Transform.scale(
-                      scale: 0.84 + 0.16 * mark,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(36),
-                        child: Image.asset(
-                          'assets/branding/noor_icon.png',
-                          width: 136,
-                          height: 136,
-                          semanticLabel: 'شعار نور',
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: AnimatedBuilder(
+              animation: _animation,
+              builder: (_, __) {
+                final mark = Curves.easeOutCubic.transform(
+                  (_animation.value / 0.32).clamp(0.0, 1.0).toDouble(),
+                );
+                final reveal = Curves.easeInOut.transform(
+                  ((_animation.value - 0.23) / 0.57).clamp(0.0, 1.0).toDouble(),
+                );
+                final duaReveal = Curves.easeOut.transform(
+                  ((_animation.value - 0.35) / 0.65).clamp(0.0, 1.0).toDouble(),
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: mark,
+                      child: Transform.scale(
+                        scale: 0.84 + 0.16 * mark,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(36),
+                          child: Image.asset(
+                            'assets/branding/noor_icon.png',
+                            width: 120,
+                            height: 120,
+                            semanticLabel: 'شعار نور',
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRect(
-                    clipper: _ArabicReveal(reveal),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
-                      child: NoorWordmark(size: 82, color: Color(0xFFF7E3A5)),
+                    const SizedBox(height: 6),
+                    ClipRect(
+                      clipper: _ArabicReveal(reveal),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: NoorWordmark(size: 82, color: gold),
+                      ),
                     ),
-                  ),
-                  Opacity(opacity: reveal, child: const Text('✦  القرآن الكريم والأذكار  ✦', style: TextStyle(color: Color(0xFFF7E3A5), fontSize: 15))),
-                ],
-              );
-            },
+                    const SizedBox(height: 16),
+                    Opacity(
+                      opacity: duaReveal,
+                      child: const Text(
+                        startupDua, textAlign: TextAlign.center,
+                        style: TextStyle(color: gold, fontSize: 22, height: 1.9),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    TextButton.icon(
+                      onPressed: _finish,
+                      style: TextButton.styleFrom(foregroundColor: gold),
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('دخول التطبيق'),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -114,12 +199,9 @@ class _NoorSplashState extends State<NoorSplash>
 class _ArabicReveal extends CustomClipper<Rect> {
   const _ArabicReveal(this.progress);
   final double progress;
-
   @override
   Rect getClip(Size size) =>
       Rect.fromLTRB(size.width * (1 - progress), 0, size.width, size.height);
-
   @override
-  bool shouldReclip(_ArabicReveal oldClipper) =>
-      oldClipper.progress != progress;
+  bool shouldReclip(_ArabicReveal oldClipper) => oldClipper.progress != progress;
 }

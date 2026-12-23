@@ -80,6 +80,17 @@ class AppearanceSettings extends StatelessWidget {
                 onChanged: Settings.setNightMushaf,
               ),
             ),
+            const Divider(),
+            ValueListenableBuilder<bool>(
+              valueListenable: Settings.startupDuaSound,
+              builder: (_, enabled, __) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('صوت دعاء البداية'),
+                subtitle: const Text('تشغيل الدعاء عند فتح نور من جديد.'),
+                value: enabled,
+                onChanged: Settings.setStartupDuaSound,
+              ),
+            ),
             const SizedBox(height: 8),
             FilledButton(
               onPressed: () => Navigator.pop(context),

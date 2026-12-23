@@ -5,6 +5,8 @@ import 'learn.dart';
 import 'listen.dart';
 import 'quran.dart';
 import 'daily.dart';
+import 'prayer_guide.dart';
+import 'sunnah.dart';
 import '../services/reminders.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -40,7 +42,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _screens = [
     DailyScreen(),
     QuranScreen(),
+    PrayerGuideScreen(),
     ListenScreen(),
+    SunnahScreen(),
     AdhkarScreen(),
     LearnScreen(),
   ];
@@ -57,7 +61,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             decoration: BoxDecoration(border: Border(top: BorderSide(
               color: Theme.of(context).colorScheme.outlineVariant,
             ))),
-            child: NavigationBar(
+            child: LayoutBuilder(builder: (context, constraints) {
+              final minWidth = 7 * 68.0;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: constraints.maxWidth < minWidth ? minWidth : constraints.maxWidth,
+                  child: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (i) => setState(() => _tab = i),
             destinations: const [
@@ -72,9 +82,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 label: 'المصحف',
               ),
               NavigationDestination(
+                icon: Icon(Icons.mosque_outlined),
+                selectedIcon: Icon(Icons.mosque),
+                label: 'الصلاة',
+              ),
+              NavigationDestination(
                 icon: Icon(Icons.headphones_outlined),
                 selectedIcon: Icon(Icons.headphones),
                 label: 'استماع',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.auto_stories_outlined),
+                selectedIcon: Icon(Icons.auto_stories),
+                label: 'السُّنة',
               ),
               NavigationDestination(
                 icon: Icon(Icons.favorite_border),
@@ -83,7 +103,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               NavigationDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: 'تعلّم'),
             ],
-          ),
+                  ),
+                ),
+              );
+            }),
           ),
         ],
       ),
