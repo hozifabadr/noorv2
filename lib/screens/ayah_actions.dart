@@ -23,8 +23,10 @@ Future<void> chooseFavoriteAyahReciter(BuildContext context) async {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-              child: Text('اختر القارئ المفضل',
-                  style: Theme.of(context).textTheme.titleLarge),
+              child: Text(
+                'اختر القارئ المفضل',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
@@ -40,8 +42,11 @@ Future<void> chooseFavoriteAyahReciter(BuildContext context) async {
                     final checked = reciter.id == favorite.id;
                     return ListTile(
                       key: ValueKey('ayah-reciter-${reciter.id}'),
-                      leading: Icon(checked ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked),
+                      leading: Icon(
+                        checked
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                      ),
                       title: Text(reciter.name),
                       subtitle: Text(reciter.style),
                       trailing: checked ? const Icon(Icons.check) : null,
@@ -61,9 +66,12 @@ Future<void> chooseFavoriteAyahReciter(BuildContext context) async {
     try {
       await Settings.setFavoriteAyahReciter(selected);
     } catch (_) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر حفظ القارئ المفضل، حاول مرة أخرى.')),
-      );
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر حفظ القارئ المفضل، حاول مرة أخرى.'),
+          ),
+        );
     }
   }
 }
@@ -84,7 +92,9 @@ class AyahReciterButton extends StatelessWidget {
 
 /// Both the verse text and its numbered end marker open the same actions.
 Future<AyahAction?> showAyahActions(
-  BuildContext context, Surah surah, int ayah,
+  BuildContext context,
+  Surah surah,
+  int ayah,
 ) => showModalBottomSheet<AyahAction>(
   context: context,
   showDragHandle: true,
@@ -98,14 +108,16 @@ Future<AyahAction?> showAyahActions(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: Text('سورة ${surah.name} · الآية $ayah',
-                  style: Theme.of(sheetContext).textTheme.titleLarge),
+            child: Text(
+              'سورة ${surah.name} · الآية $ayah',
+              style: Theme.of(sheetContext).textTheme.titleLarge,
+            ),
           ),
           ListTile(
             key: const ValueKey('ayah-action-tafsir'),
             leading: const CircleAvatar(child: Icon(Icons.menu_book_outlined)),
             title: const Text('عرض التفسير'),
-            subtitle: const Text('التفسير الميسر'),
+            subtitle: const Text('الميسر أو المحرر أو الطبري'),
             onTap: () => Navigator.pop(sheetContext, AyahAction.tafsir),
           ),
           const Divider(),
@@ -113,7 +125,9 @@ Future<AyahAction?> showAyahActions(
             valueListenable: Settings.favoriteAyahReciter,
             builder: (context, favorite, _) => ListTile(
               key: const ValueKey('ayah-action-listen'),
-              leading: const CircleAvatar(child: Icon(Icons.play_arrow_rounded)),
+              leading: const CircleAvatar(
+                child: Icon(Icons.play_arrow_rounded),
+              ),
               title: const Text('سماع الآية'),
               subtitle: Text(favorite.label),
               onTap: () => Navigator.pop(sheetContext, AyahAction.listen),
@@ -135,14 +149,182 @@ Future<AyahAction?> showAyahActions(
   ),
 );
 
+class AyahPlaybackSelection {
+  const AyahPlaybackSelection(
+    this.from,
+    this.to,
+    this.reciter,
+    this.saveFavorite,
+  );
+  final int from, to;
+  final AyahReciter reciter;
+  final bool saveFavorite;
+}
+
+/// Defaults to the tapped verse and the persisted favorite, but allows
+/// temporary reciter changes and an inclusive range in the same surah.
+Future<AyahPlaybackSelection?> showAyahPlaybackSelection(
+  BuildContext context,
+  Surah surah,
+  int ayah,
+) {
+  var from = ayah;
+  var to = ayah;
+  var reciter = Settings.favoriteAyahReciter.value;
+  var saveFavorite = false;
+  return showModalBottomSheet<AyahPlaybackSelection>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => StatefulBuilder(
+      builder: (context, setState) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'سماع آيات سورة ${surah.name}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'من الآية',
+                        border: OutlineInputBorder(),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          key: const ValueKey('ayah-range-from'),
+                          isExpanded: true,
+                          value: from,
+                          items: [
+                            for (var i = 1; i <= surah.verses.length; i++)
+                              DropdownMenuItem(value: i, child: Text('$i')),
+                          ],
+                          onChanged: (value) {
+                            if (value != null)
+                              setState(() {
+                                from = value;
+                                if (to < from) to = from;
+                              });
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'إلى الآية',
+                        border: OutlineInputBorder(),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          key: const ValueKey('ayah-range-to'),
+                          isExpanded: true,
+                          value: to,
+                          items: [
+                            for (var i = from; i <= surah.verses.length; i++)
+                              DropdownMenuItem(value: i, child: Text('$i')),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) setState(() => to = value);
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'القارئ',
+                  border: OutlineInputBorder(),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<AyahReciter>(
+                    key: const ValueKey('ayah-range-reciter'),
+                    value: reciter,
+                    isExpanded: true,
+                    items: [
+                      for (final item in AyahReciter.all)
+                        DropdownMenuItem(
+                          value: item,
+                          child: Text(
+                            item.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => reciter = value);
+                    },
+                  ),
+                ),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('حفظ هذا القارئ كمفضل'),
+                value: saveFavorite,
+                onChanged: (value) =>
+                    setState(() => saveFavorite = value ?? false),
+              ),
+              Text(
+                'سيتم تشغيل ${to - from + 1} آية بالترتيب، ثم يتوقف المشغل. يتطلب اتصالًا بالإنترنت.',
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const ValueKey('ayah-range-play'),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('تشغيل الآيات'),
+                onPressed: () => Navigator.pop(
+                  sheet,
+                  AyahPlaybackSelection(from, to, reciter, saveFavorite),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 Future<void> listenToAyah(BuildContext context, Surah surah, int ayah) async {
+  final selection = await showAyahPlaybackSelection(context, surah, ayah);
+  if (selection == null || !context.mounted) return;
+  if (selection.saveFavorite) {
+    try {
+      await Settings.setFavoriteAyahReciter(selection.reciter);
+    } catch (_) {
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر حفظ القارئ المفضل.')),
+        );
+    }
+  }
   try {
-    await QuranAudio.playAyah(Settings.favoriteAyahReciter.value, surah, ayah);
-  } on PlayerInterruptedException {
-    // Another selection or Stop superseded the current request.
-  } catch (_) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تعذر سماع الآية. تحقق من الإنترنت وحاول مرة أخرى.')),
+    await QuranAudio.playAyahRange(
+      selection.reciter,
+      surah,
+      selection.from,
+      selection.to,
     );
+  } on PlayerInterruptedException {
+    // Another selection or Stop superseded this request.
+  } catch (_) {
+    if (context.mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر سماع الآيات. تحقق من الإنترنت وحاول مرة أخرى.'),
+        ),
+      );
   }
 }

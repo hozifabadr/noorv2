@@ -8,8 +8,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../services/adhan.dart';
 import 'listen.dart';
+
 import 'package:timezone/timezone.dart' as tz;
 
 import '../data/mushaf.dart';
@@ -37,7 +39,8 @@ String _clock(BuildContext context, DateTime time) =>
 Future<void> _continueMushaf(BuildContext context) async {
   final index = await MushafIndex.data;
   final old = Settings.lastRead;
-  final page = Settings.lastMushafPage ??
+  final page =
+      Settings.lastMushafPage ??
       (old == null ? 1 : index.pageFor(old.$1, old.$2));
   if (context.mounted)
     open(context, MushafReader(index: index, initialPage: page));
@@ -151,18 +154,27 @@ class _DailyScreenState extends State<DailyScreen> {
                               ),
                               const Text(
                                 'التاريخ الهجري تقديري',
-                                style: TextStyle(color: Color(0xFFD5E6D9), fontSize: 12),
+                                style: TextStyle(
+                                  color: Color(0xFFD5E6D9),
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.calendar_month_outlined, color: NoorTheme.gold, size: 30),
+                        const Icon(
+                          Icons.calendar_month_outlined,
+                          color: NoorTheme.gold,
+                          size: 30,
+                        ),
                       ],
                     ),
                     if (fasting != null) ...[
                       const SizedBox(height: 10),
-                      Text('غدًا: صيام $fasting لمن استطاع',
-                        style: const TextStyle(color: NoorTheme.gold)),
+                      Text(
+                        'غدًا: صيام $fasting لمن استطاع',
+                        style: const TextStyle(color: NoorTheme.gold),
+                      ),
                     ],
                     const SizedBox(height: 18),
                     SizedBox(
@@ -331,7 +343,11 @@ class _DailyScreenState extends State<DailyScreen> {
 }
 
 class _DailyShortcut extends StatelessWidget {
-  const _DailyShortcut({required this.title, required this.icon, required this.onTap});
+  const _DailyShortcut({
+    required this.title,
+    required this.icon,
+    required this.onTap,
+  });
   final String title;
   final IconData icon;
   final VoidCallback onTap;
@@ -384,9 +400,9 @@ class PrayerSummary extends StatelessWidget {
         final upcoming = now == null
             ? <String>[]
             : times.entries
-                .where((e) => e.value.isAfter(now!))
-                .map((e) => e.key)
-                .toList();
+                  .where((e) => e.value.isAfter(now!))
+                  .map((e) => e.key)
+                  .toList();
         final next = upcoming.isEmpty ? null : upcoming.first;
         return Card(
           child: Padding(
@@ -430,7 +446,9 @@ class PrayerSummary extends StatelessWidget {
                         'الصلاة القادمة: $next · ${_clock(context, times[next]!)}',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.onPrimaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
                         ),
                       ),
                     ),
@@ -732,8 +750,8 @@ class _ReminderScreenState extends State<ReminderScreen> {
   }
 
   Future<void> _locate() => _run(() async {
-        await prefs.locate();
-      });
+    await prefs.locate();
+  });
 
   Future<void> _manual() async {
     final result = await showDialog<PrayerPlace>(
@@ -757,8 +775,8 @@ class _ReminderScreenState extends State<ReminderScreen> {
         result.zone == 'Africa/Cairo'
             ? 0
             : result.zone == 'Asia/Riyadh'
-                ? 1
-                : 2,
+            ? 1
+            : 2,
       );
     });
   }
@@ -772,49 +790,70 @@ class _ReminderScreenState extends State<ReminderScreen> {
   }
 
   Widget _switch(String title, String key, bool value) => SwitchListTile(
-        title: Text(title),
-        value: value,
-        onChanged: busy ? null : (v) => _run(() => prefs.setBool(key, v)),
-      );
+    title: Text(title),
+    value: value,
+    onChanged: busy ? null : (v) => _run(() => prefs.setBool(key, v)),
+  );
 
   Widget _timeTile(String title, String key, int minutes) => ListTile(
-        title: Text(title),
-        trailing: Text(
-          '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}',
-        ),
-        onTap: busy ? null : () => _time(key, minutes),
-      );
+    title: Text(title),
+    trailing: Text(
+      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}',
+    ),
+    onTap: busy ? null : () => _time(key, minutes),
+  );
 
   Future<void> _previewAdhan(AdhanVoice voice) async {
     try {
       if (!voice.hasMp3) {
-        final opened = await launchUrl(Uri.parse(voice.source), mode: LaunchMode.externalApplication);
+        final opened = await launchUrl(
+          Uri.parse(voice.source),
+          mode: LaunchMode.externalApplication,
+        );
         if (!opened) throw StateError('تعذر فتح مصدر الصوت');
         return;
       }
       await reminders.requestMediaPermissionOnce();
-      await QuranAudio.player.setAudioSource(AudioSource.asset(
-        voice.mp3,
-        tag: MediaItem(id: 'adhan-${voice.id}', title: voice.name, artist: voice.artist, album: 'نُور'),
-      ));
+      await QuranAudio.player.setAudioSource(
+        AudioSource.asset(
+          voice.mp3,
+          tag: MediaItem(
+            id: 'adhan-${voice.id}',
+            title: voice.name,
+            artist: voice.artist,
+            album: 'نُور',
+          ),
+        ),
+      );
       await QuranAudio.handler.play();
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر تشغيل الأذان أو فتح المصدر')),
-      );
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تشغيل الأذان أو فتح المصدر')),
+        );
     }
   }
 
   Widget _voiceTile(AdhanVoice voice, {bool fajr = false}) {
     final selected = AdhanVoice.selected(prefs.adhanVoiceId).id == voice.id;
     return ListTile(
-      leading: fajr ? const Icon(Icons.dark_mode_outlined) : voice.installed
-          ? Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked)
+      leading: fajr
+          ? const Icon(Icons.dark_mode_outlined)
+          : voice.installed
+          ? Icon(
+              selected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+            )
           : const Icon(Icons.cloud_download_outlined),
       title: Text(voice.name),
-      subtitle: Text(fajr ? 'صوت الفجر المخصص' : voice.installed
-          ? (selected ? 'صوت التنبيه المحدد' : 'متاح بدون إنترنت')
-          : 'استماع من المصدر • يلزم ملف الصوت لتعيينه للتنبيهات'),
+      subtitle: Text(
+        fajr
+            ? 'صوت الفجر المخصص'
+            : voice.installed
+            ? (selected ? 'صوت التنبيه المحدد' : 'متاح بدون إنترنت')
+            : 'استماع من المصدر • يلزم ملف الصوت لتعيينه للتنبيهات',
+      ),
       onTap: !fajr && voice.installed && !busy
           ? () => _run(() => prefs.setAdhanVoice(voice.id))
           : null,
@@ -823,11 +862,24 @@ class _ReminderScreenState extends State<ReminderScreen> {
         initialData: QuranAudio.player.playerState,
         builder: (context, snap) {
           final active = QuranAudio.player.sequenceState.currentSource?.tag;
-          final playing = active is MediaItem && active.id == 'adhan-${voice.id}' &&
-            QuranAudio.player.playing && QuranAudio.player.processingState != ProcessingState.completed;
+          final playing =
+              active is MediaItem &&
+              active.id == 'adhan-${voice.id}' &&
+              QuranAudio.player.playing &&
+              QuranAudio.player.processingState != ProcessingState.completed;
           return IconButton(
-            tooltip: playing ? 'إيقاف' : voice.hasMp3 ? 'استمع' : 'فتح مصدر التسجيل',
-            icon: Icon(playing ? Icons.stop : voice.hasMp3 ? Icons.play_arrow : Icons.open_in_new),
+            tooltip: playing
+                ? 'إيقاف'
+                : voice.hasMp3
+                ? 'استمع'
+                : 'فتح مصدر التسجيل',
+            icon: Icon(
+              playing
+                  ? Icons.stop
+                  : voice.hasMp3
+                  ? Icons.play_arrow
+                  : Icons.open_in_new,
+            ),
             onPressed: playing ? QuranAudio.stop : () => _previewAdhan(voice),
           );
         },
@@ -868,12 +920,20 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   child: const Text('اختيار مدينة'),
                 ),
                 TextButton.icon(
-                  onPressed: busy ? null : () async { await Geolocator.openLocationSettings(); },
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          await Geolocator.openLocationSettings();
+                        },
                   icon: const Icon(Icons.location_searching),
                   label: const Text('إعدادات GPS'),
                 ),
                 TextButton.icon(
-                  onPressed: busy ? null : () async { await Geolocator.openAppSettings(); },
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          await Geolocator.openAppSettings();
+                        },
                   icon: const Icon(Icons.settings_outlined),
                   label: const Text('أذونات التطبيق'),
                 ),
@@ -911,13 +971,13 @@ class _ReminderScreenState extends State<ReminderScreen> {
               onChanged: busy
                   ? null
                   : (value) => _run(() async {
-                        if (value && !await reminders.requestPermissions()) {
-                          throw StateError(
-                            'امنح إذن الإشعارات من إعدادات الهاتف',
-                          );
-                        }
-                        await prefs.setBool('remindersEnabled', value);
-                      }),
+                      if (value && !await reminders.requestPermissions()) {
+                        throw StateError(
+                          'امنح إذن الإشعارات من إعدادات الهاتف',
+                        );
+                      }
+                      await prefs.setBool('remindersEnabled', value);
+                    }),
             ),
             if (!reminders.available)
               const Text(
@@ -933,49 +993,67 @@ class _ReminderScreenState extends State<ReminderScreen> {
             if (prefs.enabled && !reminders.exact) ...[
               const Text('إذن المنبهات الدقيقة غير متاح؛ قد يتأخر الأذان.'),
               OutlinedButton.icon(
-                onPressed: busy ? null : () => _run(() async {
-                  await reminders.requestPermissions();
-                }),
+                onPressed: busy
+                    ? null
+                    : () => _run(() async {
+                        await reminders.requestPermissions();
+                      }),
                 icon: const Icon(Icons.alarm_on),
                 label: const Text('تفعيل المنبهات في الموعد المحدد'),
               ),
             ],
             if (prefs.enabled && prefs.prayers && reminders.nextPrayer != null)
-              Card(child: ListTile(
-                leading: const Icon(Icons.alarm_on_outlined),
-                title: Text(reminders.nextPrayer!.title),
-                subtitle: Text(
-                  '${DailyStore.dayKey(reminders.nextPrayer!.at)} • '
-                  '${_clock(context, reminders.nextPrayer!.at)}\n'
-                  '${reminders.pendingPrayers} صلاة مسجلة في جدول التنبيهات',
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.alarm_on_outlined),
+                  title: Text(reminders.nextPrayer!.title),
+                  subtitle: Text(
+                    '${DailyStore.dayKey(reminders.nextPrayer!.at)} • '
+                    '${_clock(context, reminders.nextPrayer!.at)}\n'
+                    '${reminders.pendingPrayers} صلاة مسجلة في جدول التنبيهات',
+                  ),
                 ),
-              )),
+              ),
             _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
-            _switch(
-              'صوت الأذان عند الصلاة',
-              'reminderAdhan',
-              prefs.adhan,
-            ),
+            _switch('صوت الأذان عند الصلاة', 'reminderAdhan', prefs.adhan),
             const SizedBox(height: 12),
-            Text('اختر صوت الأذان', style: Theme.of(context).textTheme.titleLarge),
-            const Text('الأصوات المتوفرة محليًا تُستخدم لتنبيه الصلاة دون إنترنت. أذان الفجر له تسجيل منفصل.'),
+            Text(
+              'اختر صوت الأذان',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const Text(
+              'الأصوات المتوفرة محليًا تُستخدم لتنبيه الصلاة دون إنترنت. أذان الفجر له تسجيل منفصل.',
+            ),
             for (final voice in AdhanVoice.voices) _voiceTile(voice),
             _voiceTile(AdhanVoice.fajr, fajr: true),
             FilledButton.icon(
-              onPressed: busy ? null : () => _run(() async {
-                await reminders.testAdhan();
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم تسجيل تنبيه الاختبار. اقفل الشاشة وانتظر 15 ثانية.')),
-                );
-              }, refresh: false),
+              onPressed: busy
+                  ? null
+                  : () => _run(() async {
+                      await reminders.testAdhan();
+                      if (mounted)
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'تم تسجيل تنبيه الاختبار. اقفل الشاشة وانتظر 15 ثانية.',
+                            ),
+                          ),
+                        );
+                    }, refresh: false),
               icon: const Icon(Icons.alarm),
               label: const Text('اختبار الأذان بعد 15 ثانية'),
             ),
-            const Text('اختبر التنبيه والشاشة مقفولة. تأكد أن صوت المنبه والإشعارات مسموع.'),
+            const Text(
+              'اختبر التنبيه والشاشة مقفولة. تأكد أن صوت المنبه والإشعارات مسموع.',
+            ),
             if (Theme.of(context).platform == TargetPlatform.android)
-              const Text('عند ظهور إشعار الأذان وسّعه واضغط «إيقاف الأذان». التحكم في الصوت عند قفل الشاشة أو استخدام زر الباور يرجع إلى نظام الهاتف.'),
+              const Text(
+                'الأذان الكامل يعمل في الخلفية مع إذن المنبهات الدقيقة. افتح الستارة دون قطع الصوت واضغط «إيقاف الأذان» عند رغبتك. لا يُوقفه مجرد قفل الشاشة.',
+              ),
             if (Theme.of(context).platform == TargetPlatform.iOS)
-              const Text('على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.'),
+              const Text(
+                'على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.',
+              ),
             const Divider(),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[
@@ -1027,8 +1105,13 @@ class _ReminderScreenState extends State<ReminderScreen> {
               ),
             ),
             _switch('أذكار النوم', 'reminderSleep', prefs.sleep),
-            if (prefs.sleep) _timeTile('موعد أذكار النوم', 'sleepMinutes', prefs.sleepMinutes),
-            _switch('سورة الكهف والصلاة على النبي يوم الجمعة', 'reminderFriday', prefs.friday),
+            if (prefs.sleep)
+              _timeTile('موعد أذكار النوم', 'sleepMinutes', prefs.sleepMinutes),
+            _switch(
+              'سورة الكهف والصلاة على النبي يوم الجمعة',
+              'reminderFriday',
+              prefs.friday,
+            ),
             _switch('آية وحديث وورد اليوم', 'reminderDaily', prefs.daily),
             if (prefs.daily)
               _timeTile('موعد تذكير الورد', 'dailyMinutes', prefs.dailyMinutes),
@@ -1037,9 +1120,9 @@ class _ReminderScreenState extends State<ReminderScreen> {
               onPressed: busy
                   ? null
                   : () => _run(() async {
-                        if (prefs.enabled) await reminders.requestPermissions();
-                        await reminders.refresh(force: true);
-                      }, refresh: false),
+                      if (prefs.enabled) await reminders.requestPermissions();
+                      await reminders.refresh(force: true);
+                    }, refresh: false),
               icon: const Icon(Icons.refresh),
               label: const Text('تجديد جدولة الإشعارات'),
             ),
@@ -1084,16 +1167,35 @@ class _QiblaScreenState extends State<QiblaScreen> {
       await PrayerPreferences.instance.locate();
       await Reminders.instance.refresh();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is StateError ? e.message.toString() : 'تعذر تحديد الموقع، تحقق من GPS والأذونات')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is StateError
+                  ? e.message.toString()
+                  : 'تعذر تحديد الموقع، تحقق من GPS والأذونات',
+            ),
+          ),
+        );
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
+
   @override
   Widget build(BuildContext context) {
     final prefs = PrayerPreferences.instance;
     return Scaffold(
-      appBar: AppBar(title: const Text('اتجاه القبلة'), actions: [IconButton(onPressed: busy ? null : locate, icon: const Icon(Icons.my_location), tooltip: 'تحديث الموقع')]),
+      appBar: AppBar(
+        title: const Text('اتجاه القبلة'),
+        actions: [
+          IconButton(
+            onPressed: busy ? null : locate,
+            icon: const Icon(Icons.my_location),
+            tooltip: 'تحديث الموقع',
+          ),
+        ],
+      ),
       body: AnimatedBuilder(
         animation: prefs,
         builder: (context, _) {
@@ -1122,11 +1224,19 @@ class _QiblaScreenState extends State<QiblaScreen> {
                     stream: FlutterCompass.events,
                     builder: (context, snap) {
                       final heading = snap.data?.heading;
-                      final valid = heading != null && heading.isFinite && heading >= 0;
-                      final delta = valid ? ((direction - heading! - correction + 540) % 360) - 180 : 0.0;
+                      final valid =
+                          heading != null && heading.isFinite && heading >= 0;
+                      final delta = valid
+                          ? ((direction - heading! - correction + 540) % 360) -
+                                180
+                          : 0.0;
                       final angle = delta * math.pi / 180;
                       final accuracy = snap.data?.accuracy;
-                      final aligned = valid && delta.abs() <= 5 && (accuracy == null || (accuracy >= 0 && accuracy <= 15));
+                      final aligned =
+                          valid &&
+                          delta.abs() <= 5 &&
+                          (accuracy == null ||
+                              (accuracy >= 0 && accuracy <= 15));
                       return Column(
                         children: [
                           Container(
@@ -1155,9 +1265,13 @@ class _QiblaScreenState extends State<QiblaScreen> {
                                 Transform.rotate(
                                   angle: angle,
                                   child: Icon(
-                                    valid ? Icons.navigation : Icons.explore_off,
+                                    valid
+                                        ? Icons.navigation
+                                        : Icons.explore_off,
                                     size: 120,
-                                    color: aligned ? Colors.green : Theme.of(context).colorScheme.primary,
+                                    color: aligned
+                                        ? Colors.green
+                                        : Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                               ],
@@ -1165,16 +1279,32 @@ class _QiblaScreenState extends State<QiblaScreen> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            !valid ? 'حساس البوصلة غير متاح؛ استخدم زاوية القبلة من الشمال.' : aligned ? 'السهم بمحاذاة القبلة حسب قراءة الحساس' : 'لف الهاتف حتى يشير السهم إلى الأعلى.',
+                            !valid
+                                ? 'حساس البوصلة غير متاح؛ استخدم زاوية القبلة من الشمال.'
+                                : aligned
+                                ? 'السهم بمحاذاة القبلة حسب قراءة الحساس'
+                                : 'لف الهاتف حتى يشير السهم إلى الأعلى.',
                           ),
                         ],
                       );
                     },
                   ),
-                  OutlinedButton.icon(onPressed: busy ? null : locate, icon: const Icon(Icons.my_location), label: Text(busy ? 'جار تحديد الموقع' : 'تحديث الموقع GPS')),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : locate,
+                    icon: const Icon(Icons.my_location),
+                    label: Text(busy ? 'جار تحديد الموقع' : 'تحديث الموقع GPS'),
+                  ),
                   Text('تصحيح يدوي لقراءة البوصلة: ${correction.round()}°'),
-                  Slider(value: correction, min: -30, max: 30, divisions: 60, onChanged: (v) => setState(() => correction = v)),
-                  const Text('اترك التصحيح صفرًا إلا إذا عرفت الفرق بين قراءة الحساس والشمال الحقيقي.'),
+                  Slider(
+                    value: correction,
+                    min: -30,
+                    max: 30,
+                    divisions: 60,
+                    onChanged: (v) => setState(() => correction = v),
+                  ),
+                  const Text(
+                    'اترك التصحيح صفرًا إلا إذا عرفت الفرق بين قراءة الحساس والشمال الحقيقي.',
+                  ),
                   const SizedBox(height: 10),
                   const Text(
                     'أبعد الهاتف عن المعادن والمغناطيس وعاير البوصلة. '

@@ -5,9 +5,11 @@ import 'package:just_audio/just_audio.dart';
 
 import 'home.dart';
 import '../services/settings.dart';
+import '../services/reminders.dart';
 import '../theme/noor_wordmark.dart';
 
-const startupDua = 'اللَّهُمَّ اغْفِرْ لِلْمُسْلِمِينَ وَالْمُسْلِمَاتِ، وَالْمُؤْمِنِينَ وَالْمُؤْمِنَاتِ، الْأَحْيَاءِ مِنْهُمْ، وَارْحَمِ الْأَمْوَاتَ.';
+const startupDua =
+    'اللَّهُمَّ اغْفِرْ لِلْمُسْلِمِينَ وَالْمُسْلِمَاتِ، وَالْمُؤْمِنِينَ وَالْمُؤْمِنَاتِ، الْأَحْيَاءِ مِنْهُمْ، وَارْحَمِ الْأَمْوَاتَ.';
 
 class NoorSplash extends StatefulWidget {
   const NoorSplash({super.key});
@@ -66,6 +68,12 @@ class _NoorSplashState extends State<NoorSplash>
 
   Future<void> _playDua() async {
     try {
+      // Opening the app via an ongoing prayer notification must not take
+      // audio focus away from the adhan to play the greeting.
+      if (await Reminders.instance.isNativeAdhanPlaying() ||
+          !mounted ||
+          _leaving)
+        return;
       final player = AudioPlayer();
       _voice = player;
       await player.setAsset('assets/audio/startup_dua.mp3');
@@ -106,7 +114,8 @@ class _NoorSplashState extends State<NoorSplash>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // The greeting is for a fresh foreground launch, not background audio.
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
       _finish();
     }
   }
@@ -174,8 +183,13 @@ class _NoorSplashState extends State<NoorSplash>
                     Opacity(
                       opacity: duaReveal,
                       child: const Text(
-                        startupDua, textAlign: TextAlign.center,
-                        style: TextStyle(color: gold, fontSize: 22, height: 1.9),
+                        startupDua,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: gold,
+                          fontSize: 22,
+                          height: 1.9,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 22),
@@ -203,5 +217,6 @@ class _ArabicReveal extends CustomClipper<Rect> {
   Rect getClip(Size size) =>
       Rect.fromLTRB(size.width * (1 - progress), 0, size.width, size.height);
   @override
-  bool shouldReclip(_ArabicReveal oldClipper) => oldClipper.progress != progress;
+  bool shouldReclip(_ArabicReveal oldClipper) =>
+      oldClipper.progress != progress;
 }

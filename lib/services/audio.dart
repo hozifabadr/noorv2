@@ -7,6 +7,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart';
+
 import 'reminders.dart';
 import 'downloads.dart';
 import 'ayah_reciters.dart';
@@ -97,7 +98,9 @@ class QuranAudio {
       await directory.create(recursive: true);
       final art = File('${directory.path}/noor_media_art.png');
       final data = await rootBundle.load('assets/branding/noor_icon.png');
-      await art.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      await art.writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
       _artwork = art.uri;
     } catch (e) {
       debugPrint('Media artwork: $e');
@@ -147,23 +150,41 @@ class QuranAudio {
     return reciters;
   }
 
-  /// Play exactly the selected ayah using the same background media session.
-  /// The list contains one item, so it cannot advance into a neighbouring ayah.
-  static Future<void> playAyah(AyahReciter reciter, Surah surah, int ayah) async {
-    if (ayah < 1 || ayah > surah.verses.length) {
-      throw ArgumentError.value(ayah, 'ayah');
+  /// Play only the selected inclusive range, in order, on the shared player.
+  static Future<void> playAyah(AyahReciter reciter, Surah surah, int ayah) =>
+      playAyahRange(reciter, surah, ayah, ayah);
+
+  static List<int> ayahRange(Surah surah, int from, int to) {
+    if (from < 1 || to < from || to > surah.verses.length) {
+      throw ArgumentError('Invalid ayah range: $from-$to');
     }
-    final uri = reciter.urlFor(surah.id, ayah);
+    return List.generate(to - from + 1, (i) => from + i);
+  }
+
+  static Future<void> playAyahRange(
+    AyahReciter reciter,
+    Surah surah,
+    int from,
+    int to,
+  ) async {
+    final ayat = ayahRange(surah, from, to);
     await Reminders.instance.requestMediaPermissionOnce();
-    final item = MediaItem(
-      id: uri.toString(),
-      title: 'سورة ${surah.name} · الآية $ayah',
-      album: 'القرآن الكريم · تلاوة آية',
-      artist: reciter.label,
-      artUri: _artwork,
-      extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
-    );
-    await player.setAudioSource(AudioSource.uri(uri, tag: item));
+    final sources = <AudioSource>[];
+    for (final ayah in ayat) {
+      final uri = reciter.urlFor(surah.id, ayah);
+      final item = MediaItem(
+        id: uri.toString(),
+        title: 'سورة ${surah.name} · الآية $ayah',
+        album: 'القرآن الكريم · الآيات $from–$to',
+        artist: reciter.label,
+        artUri: _artwork,
+        extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
+      );
+      sources.add(AudioSource.uri(uri, tag: item));
+    }
+    await player.setLoopMode(LoopMode.off);
+    await player.setShuffleModeEnabled(false);
+    await player.setAudioSources(sources, initialIndex: 0);
     await handler.play();
   }
 
@@ -180,7 +201,9 @@ class QuranAudio {
     // engine cannot try to preload or advance to an unsaved remote recording.
     final offline = downloads.isDownloaded(reciter.urlFor(surah));
     final ids = offline
-        ? reciter.surahs.where((id) => downloads.isDownloaded(reciter.urlFor(id))).toList()
+        ? reciter.surahs
+              .where((id) => downloads.isDownloaded(reciter.urlFor(id)))
+              .toList()
         : reciter.surahs;
     final sources = <AudioSource>[];
     for (final id in ids) {
@@ -193,9 +216,11 @@ class QuranAudio {
         artUri: _artwork,
         artist: '${reciter.name} · ${reciter.type?.label ?? reciter.moshaf}',
       );
-      sources.add(file == null
-          ? AudioSource.uri(remote, tag: tag)
-          : AudioSource.file(file.path, tag: tag));
+      sources.add(
+        file == null
+            ? AudioSource.uri(remote, tag: tag)
+            : AudioSource.file(file.path, tag: tag),
+      );
     }
     await player.setAudioSources(sources, initialIndex: ids.indexOf(surah));
     await handler.play();
@@ -208,10 +233,13 @@ class NoorAudioHandler extends BaseAudioHandler {
   NoorAudioHandler(this.player) {
     player.sequenceStateStream.listen((_) => _updateMedia());
     player.durationStream.listen((_) => _updateMedia());
-    player.playbackEventStream.listen((_) => _publish(), onError: (Object error, StackTrace stack) {
-      debugPrint('Playback event: $error');
-      _publish();
-    });
+    player.playbackEventStream.listen(
+      (_) => _publish(),
+      onError: (Object error, StackTrace stack) {
+        debugPrint('Playback event: $error');
+        _publish();
+      },
+    );
     player.playerStateStream.listen((_) => _publish());
   }
 
@@ -219,7 +247,10 @@ class NoorAudioHandler extends BaseAudioHandler {
 
   void _updateMedia() {
     final state = player.sequenceState;
-    final items = state.sequence.map((s) => s.tag).whereType<MediaItem>().toList();
+    final items = state.sequence
+        .map((s) => s.tag)
+        .whereType<MediaItem>()
+        .toList();
     queue.add(items);
     final tag = state.currentSource?.tag;
     final duration = player.duration;
@@ -234,32 +265,35 @@ class NoorAudioHandler extends BaseAudioHandler {
   void _publish() {
     final processing = player.processingState;
     final active = processing != ProcessingState.idle;
-    final playing = active && player.playing && processing != ProcessingState.completed;
+    final playing =
+        active && player.playing && processing != ProcessingState.completed;
     final controls = <MediaControl>[
       if (player.hasPrevious) MediaControl.skipToPrevious,
       playing ? MediaControl.pause : MediaControl.play,
       if (player.hasNext) MediaControl.skipToNext,
       MediaControl.stop,
     ];
-    playbackState.add(PlaybackState(
-      processingState: switch (processing) {
-        ProcessingState.idle => AudioProcessingState.idle,
-        ProcessingState.loading => AudioProcessingState.loading,
-        ProcessingState.buffering => AudioProcessingState.buffering,
-        ProcessingState.ready => AudioProcessingState.ready,
-        ProcessingState.completed => AudioProcessingState.completed,
-      },
-      playing: playing,
-      controls: active ? controls : const [],
-      androidCompactActionIndices: active ? [
-        for (var i = 0; i < controls.length && i < 3; i++) i,
-      ] : const [],
-      systemActions: active ? const {MediaAction.seek} : const {},
-      updatePosition: player.position,
-      bufferedPosition: player.bufferedPosition,
-      speed: player.speed,
-      queueIndex: player.currentIndex,
-    ));
+    playbackState.add(
+      PlaybackState(
+        processingState: switch (processing) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: playing,
+        controls: active ? controls : const [],
+        androidCompactActionIndices: active
+            ? [for (var i = 0; i < controls.length && i < 3; i++) i]
+            : const [],
+        systemActions: active ? const {MediaAction.seek} : const {},
+        updatePosition: player.position,
+        bufferedPosition: player.bufferedPosition,
+        speed: player.speed,
+        queueIndex: player.currentIndex,
+      ),
+    );
   }
 
   @override
@@ -297,7 +331,9 @@ class NoorAudioHandler extends BaseAudioHandler {
   Future<void> stop() async {
     await player.stop();
     mediaItem.add(null);
-    playbackState.add(PlaybackState(processingState: AudioProcessingState.idle));
+    playbackState.add(
+      PlaybackState(processingState: AudioProcessingState.idle),
+    );
     await super.stop();
   }
 }

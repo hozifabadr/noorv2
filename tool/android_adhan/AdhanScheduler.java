@@ -1,0 +1,210 @@
+package com.sadaqa.noor.nativeadhan;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.util.Log;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Android-only exact prayer alarms. The persisted ledger survives reboot.
+ * Other reminders and iOS continue to use flutter_local_notifications. */
+final class AdhanScheduler {
+    static final String FIRE = "com.sadaqa.noor.nativeadhan.FIRE";
+    static final int TEST_ID = 729000;
+    private static final String STORE = "noor_native_adhan_v1";
+    private static final String KEY = "alarms";
+    private static final long MAX_LATE = 5 * 60 * 1000L;
+
+    private AdhanScheduler() {}
+
+    static boolean canSchedule(Context c) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        return am != null && (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms());
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(STORE, Context.MODE_PRIVATE);
+    }
+
+    private static LinkedHashMap<Integer, JSONObject> load(Context c) {
+        LinkedHashMap<Integer, JSONObject> out = new LinkedHashMap<>();
+        try {
+            JSONArray rows = new JSONArray(prefs(c).getString(KEY, "[]"));
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                out.put(row.getInt("id"), row);
+            }
+        } catch (Exception e) {
+            Log.e("NoorAdhan", "Read native alarms", e);
+        }
+        return out;
+    }
+
+    private static void save(Context c, Map<Integer, JSONObject> rows) {
+        JSONArray json = new JSONArray();
+        for (JSONObject row : rows.values()) json.put(row);
+        if (!prefs(c).edit().putString(KEY, json.toString()).commit()) {
+            throw new IllegalStateException("Could not save prayer alarms");
+        }
+    }
+
+    private static JSONObject validated(Context c, Object input) throws Exception {
+        if (!(input instanceof Map)) throw new IllegalArgumentException("Invalid alarm");
+        Map<?, ?> map = (Map<?, ?>) input;
+        int id = ((Number)map.get("id")).intValue();
+        long at = ((Number)map.get("at")).longValue();
+        if (!(id == TEST_ID || (id >= 720000 && id < 728000))) {
+            throw new IllegalArgumentException("Invalid prayer alarm ID");
+        }
+        String raw = (String)map.get("raw");
+        if (raw == null || !raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary)_adhan)")
+                || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0) {
+            throw new IllegalArgumentException("Missing adhan recording");
+        }
+        String title = (String)map.get("title");
+        String body = (String)map.get("body");
+        String payload = (String)map.get("payload");
+        if (title == null || body == null || payload == null) throw new IllegalArgumentException("Invalid alarm metadata");
+        return new JSONObject().put("id", id).put("at", at).put("raw", raw)
+                .put("title", title).put("body", body).put("payload", payload);
+    }
+
+    private static PendingIntent pending(Context c, int id, String payload, int flags) {
+        Intent intent = new Intent(c, AdhanAlarmReceiver.class).setAction(FIRE)
+                .putExtra("id", id).putExtra("payload", payload);
+        return PendingIntent.getBroadcast(c, id, intent, flags | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void cancel(Context c, int id) {
+        PendingIntent pi = pending(c, id, "", PendingIntent.FLAG_NO_CREATE);
+        if (pi == null) return;
+        AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.cancel(pi);
+        pi.cancel();
+    }
+
+    private static boolean schedule(Context c, JSONObject row) {
+        int id = row.optInt("id");
+        long at = row.optLong("at");
+        if (at <= System.currentTimeMillis() || !canSchedule(c)) return false;
+        PendingIntent pi = pending(c, id, row.optString("payload"), PendingIntent.FLAG_UPDATE_CURRENT);
+        try {
+            AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
+            if (Build.VERSION.SDK_INT >= 23) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            pi.cancel();
+            Log.e("NoorAdhan", "Schedule " + id, e);
+            return false;
+        }
+    }
+
+    private static List<Map<String, Object>> report(Map<Integer, JSONObject> list) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (JSONObject row : list.values()) {
+            if (row.optLong("at") <= System.currentTimeMillis()) continue;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", row.optInt("id"));
+            item.put("payload", row.optString("payload"));
+            result.add(item);
+        }
+        return result;
+    }
+
+    /** Called on the main thread, like the broadcast receivers. Preserve a
+     * test alarm separately so reopening the app cannot erase a running test. */
+    static List<Map<String, Object>> sync(Context c, List<?> input, boolean force) throws Exception {
+        LinkedHashMap<Integer, JSONObject> old = load(c);
+        LinkedHashMap<Integer, JSONObject> desired = new LinkedHashMap<>();
+        if (canSchedule(c)) {
+            if (input != null) for (Object value : input) {
+                JSONObject row = validated(c, value);
+                if (row.optInt("id") != TEST_ID && row.optLong("at") > System.currentTimeMillis()) {
+                    desired.put(row.optInt("id"), row);
+                }
+            }
+            JSONObject test = old.get(TEST_ID);
+            if (test != null && test.optLong("at") > System.currentTimeMillis()) {
+                desired.put(TEST_ID, test);
+            }
+        }
+        LinkedHashMap<Integer, JSONObject> registered = new LinkedHashMap<>();
+        for (Map.Entry<Integer, JSONObject> entry : old.entrySet()) {
+            JSONObject next = desired.get(entry.getKey());
+            if (next == null || !entry.getValue().optString("payload").equals(next.optString("payload"))) {
+                cancel(c, entry.getKey());
+            }
+        }
+        for (Map.Entry<Integer, JSONObject> entry : desired.entrySet()) {
+            JSONObject prior = old.get(entry.getKey());
+            JSONObject row = entry.getValue();
+            boolean same = prior != null && prior.optString("payload").equals(row.optString("payload"));
+            if ((!force && same && pending(c, entry.getKey(), "", PendingIntent.FLAG_NO_CREATE) != null)
+                    || schedule(c, row)) {
+                registered.put(entry.getKey(), row);
+            }
+        }
+        try {
+            save(c, registered);
+        } catch (RuntimeException e) {
+            for (int id : registered.keySet()) cancel(c, id);
+            throw e;
+        }
+        return report(registered);
+    }
+
+    static boolean test(Context c, Object input) throws Exception {
+        JSONObject row = validated(c, input);
+        if (row.optInt("id") != TEST_ID) throw new IllegalArgumentException("Invalid test ID");
+        LinkedHashMap<Integer, JSONObject> list = load(c);
+        cancel(c, TEST_ID);
+        list.remove(TEST_ID);
+        boolean scheduled = schedule(c, row);
+        if (scheduled) list.put(TEST_ID, row);
+        try {
+            save(c, list);
+        } catch (RuntimeException e) {
+            cancel(c, TEST_ID);
+            throw e;
+        }
+        return scheduled;
+    }
+
+    /** Re-register only future alarms; never start a media service at boot. */
+    static void restore(Context c) {
+        if (!canSchedule(c)) return;
+        LinkedHashMap<Integer, JSONObject> rows = load(c);
+        LinkedHashMap<Integer, JSONObject> registered = new LinkedHashMap<>();
+        for (Map.Entry<Integer, JSONObject> entry : rows.entrySet()) {
+            if (schedule(c, entry.getValue())) registered.put(entry.getKey(), entry.getValue());
+        }
+        try { save(c, registered); }
+        catch (RuntimeException e) { Log.e("NoorAdhan", "Restore alarms", e); }
+    }
+
+    /** Consume a matching alarm once. Ignore outdated or replaced alarms. */
+    static JSONObject take(Context c, Intent intent) {
+        int id = intent.getIntExtra("id", -1);
+        LinkedHashMap<Integer, JSONObject> rows = load(c);
+        JSONObject row = rows.get(id);
+        if (row == null || !row.optString("payload").equals(intent.getStringExtra("payload"))) return null;
+        long delta = System.currentTimeMillis() - row.optLong("at");
+        if (delta < -5000L) return null;
+        rows.remove(id);
+        try { save(c, rows); }
+        catch (RuntimeException e) { Log.e("NoorAdhan", "Consume alarm", e); }
+        return delta <= MAX_LATE ? row : null;
+    }
+}

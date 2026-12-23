@@ -12,7 +12,6 @@ import 'appearance.dart';
 import 'ayah_actions.dart';
 import 'listen.dart' show MiniPlayer;
 
-
 class QuranScreen extends StatefulWidget {
   const QuranScreen({super.key});
 
@@ -75,7 +74,8 @@ class _QuranScreenState extends State<QuranScreen> {
           future: Repository.quran,
           builder: (quran) {
             final old = Settings.lastRead;
-            final last = Settings.lastMushafPage ??
+            final last =
+                Settings.lastMushafPage ??
                 (old == null ? null : index.pageFor(old.$1, old.$2));
             final list = quran
                 .where(
@@ -160,25 +160,25 @@ class _QuranScreenState extends State<QuranScreen> {
                           ),
                         )
                       : list.isEmpty
-                          ? const Center(child: Text('لا توجد سورة بهذا الاسم'))
-                          : ListView.builder(
-                              itemCount: list.length,
-                              itemBuilder: (_, i) {
-                                final s = list[i];
-                                final page = index.pageFor(s.id);
-                                return ListTile(
-                                  leading: CircleAvatar(
-                                    child: Text(arabicNumber(s.id)),
-                                  ),
-                                  title: Text(s.name),
-                                  subtitle: Text(
-                                    '${s.meccan ? 'مكية' : 'مدنية'} · ${arabicNumber(s.verses.length)} آية',
-                                  ),
-                                  trailing: Text('ص ${arabicNumber(page)}'),
-                                  onTap: () => _openPage(index, page),
-                                );
-                              },
-                            ),
+                      ? const Center(child: Text('لا توجد سورة بهذا الاسم'))
+                      : ListView.builder(
+                          itemCount: list.length,
+                          itemBuilder: (_, i) {
+                            final s = list[i];
+                            final page = index.pageFor(s.id);
+                            return ListTile(
+                              leading: CircleAvatar(
+                                child: Text(arabicNumber(s.id)),
+                              ),
+                              title: Text(s.name),
+                              subtitle: Text(
+                                '${s.meccan ? 'مكية' : 'مدنية'} · ${arabicNumber(s.verses.length)} آية',
+                              ),
+                              trailing: Text('ص ${arabicNumber(page)}'),
+                              onTap: () => _openPage(index, page),
+                            );
+                          },
+                        ),
                 ),
               ],
             );
@@ -255,8 +255,8 @@ class _MushafReaderState extends State<MushafReader> {
                 return a >= 0
                     ? '$a'
                     : p >= 0
-                        ? '$p'
-                        : c;
+                    ? '$p'
+                    : c;
               }).join();
               final number = int.tryParse(value);
               if (number != null &&
@@ -305,18 +305,28 @@ class _MushafReaderState extends State<MushafReader> {
                 await Settings.saveMushafBookmark(_page);
                 if (!context.mounted) return;
                 setState(() {});
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم حفظ العلامة')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('تم حفظ العلامة')));
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'ayahReciter', child: Text('القارئ المفضل للآيات')),
-              const PopupMenuItem(value: 'appearance', child: Text('المظهر والوضع الليلي')),
               const PopupMenuItem(
-                  value: 'page', child: Text('انتقال إلى صفحة')),
+                value: 'ayahReciter',
+                child: Text('القارئ المفضل للآيات'),
+              ),
               const PopupMenuItem(
-                  value: 'save', child: Text('حفظ علامة القراءة')),
+                value: 'appearance',
+                child: Text('المظهر والوضع الليلي'),
+              ),
+              const PopupMenuItem(
+                value: 'page',
+                child: Text('انتقال إلى صفحة'),
+              ),
+              const PopupMenuItem(
+                value: 'save',
+                child: Text('حفظ علامة القراءة'),
+              ),
               PopupMenuItem(
                 value: 'bookmark',
                 enabled: Settings.mushafBookmark != null,
@@ -400,7 +410,7 @@ class DigitalMushafPage extends StatelessWidget {
     if (!context.mounted) return;
     switch (action) {
       case AyahAction.tafsir:
-        _showTafsir(context, surah, ayah);
+        await showVerseTafsir(context, surah, ayah);
         return;
       case AyahAction.listen:
         await listenToAyah(context, surah, ayah);
@@ -408,27 +418,6 @@ class DigitalMushafPage extends StatelessWidget {
       case null:
         return;
     }
-  }
-
-  void _showTafsir(BuildContext context, Surah surah, int ayah) {
-    showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, showDragHandle: true,
-      builder: (context) => SafeArea(child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .65,
-        child: Loader<List<List<TafsirEntry>>>(
-          future: TafsirRepository.data,
-          builder: (data) => ListView(padding: const EdgeInsets.all(24), children: [
-            Text('التفسير الميسر • ${surah.name} • ${arabicNumber(ayah)}', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 16),
-            Text(surah.verses[ayah - 1], style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 30, height: 2)),
-            const Divider(),
-            Text(data[surah.id - 1][ayah - 1].text, style: const TextStyle(fontSize: 20, height: 1.8)),
-            if (data[surah.id - 1][ayah - 1].footnotes.isNotEmpty)
-              Text(data[surah.id - 1][ayah - 1].footnotes),
-          ]),
-        ),
-      )),
-    );
   }
 
   @override
@@ -440,88 +429,172 @@ class DigitalMushafPage extends StatelessWidget {
         valueListenable: Settings.fontSize,
         builder: (context, size, _) {
           final sections = index.sectionsForPage(quran, page);
-          final dark = Theme.of(context).brightness == Brightness.dark && nightEnabled;
-          final paper = dark ? const Color(0xFF162920) : const Color(0xFFFFF8E7);
+          final dark =
+              Theme.of(context).brightness == Brightness.dark && nightEnabled;
+          final paper = dark
+              ? const Color(0xFF162920)
+              : const Color(0xFFFFF8E7);
           final ink = dark ? const Color(0xFFF4E8CF) : const Color(0xFF191E17);
-          final ornament = dark ? const Color(0xFFB7AE7C) : const Color(0xFF897036);
-          final banner = dark ? const Color(0xFF263D30) : const Color(0xFFE9E8D3);
-          return LayoutBuilder(builder: (context, viewport) {
-            return SingleChildScrollView(
-              key: PageStorageKey('mushaf-$page'),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-              child: Center(child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 650, minHeight: (viewport.maxHeight - 14).clamp(0.0, double.infinity).toDouble()),
-                child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: paper,
-                    border: Border.all(color: ornament, width: 1.6),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: ornament, width: 0.8),
-                      borderRadius: BorderRadius.circular(3),
+          final ornament = dark
+              ? const Color(0xFFB7AE7C)
+              : const Color(0xFF897036);
+          final banner = dark
+              ? const Color(0xFF263D30)
+              : const Color(0xFFE9E8D3);
+          return LayoutBuilder(
+            builder: (context, viewport) {
+              return SingleChildScrollView(
+                key: PageStorageKey('mushaf-$page'),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 650,
+                      minHeight: (viewport.maxHeight - 14)
+                          .clamp(0.0, double.infinity)
+                          .toDouble(),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                          Text(sections.first.surah.name, style: TextStyle(color: ornament, fontFamily: 'AmiriQuran', fontSize: 19)),
-                          Text('الجزء ${arabicNumber(index.juzForPage(page))}', style: TextStyle(color: ornament, fontFamily: 'AmiriQuran', fontSize: 19)),
-                        ]),
-                        Divider(height: 12, color: ornament),
-                        for (final section in sections) ...[
-                          if (section.first == 1) ...[
-                            Container(
-                              margin: const EdgeInsets.symmetric(vertical: 7),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: banner,
-                                border: Border.all(color: ornament),
-                                borderRadius: BorderRadius.circular(22),
-                              ),
-                              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                Text('❖', style: TextStyle(color: ornament, fontSize: 15)),
-                                Expanded(child: Text('سورة ${section.surah.name}', textAlign: TextAlign.center,
-                                  style: TextStyle(fontFamily: 'AmiriQuran', color: ink, fontSize: 27, height: 1.8))),
-                                Text('❖', style: TextStyle(color: ornament, fontSize: 15)),
-                              ]),
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: paper,
+                        border: Border.all(color: ornament, width: 1.6),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: ornament, width: 0.8),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  sections.first.surah.name,
+                                  style: TextStyle(
+                                    color: ornament,
+                                    fontFamily: 'AmiriQuran',
+                                    fontSize: 19,
+                                  ),
+                                ),
+                                Text(
+                                  'الجزء ${arabicNumber(index.juzForPage(page))}',
+                                  style: TextStyle(
+                                    color: ornament,
+                                    fontFamily: 'AmiriQuran',
+                                    fontSize: 19,
+                                  ),
+                                ),
+                              ],
                             ),
-                            if (section.surah.id != 1 && section.surah.id != 9)
-                              Text('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', textAlign: TextAlign.center,
-                                style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 1.9, color: ink)),
+                            Divider(height: 12, color: ornament),
+                            for (final section in sections) ...[
+                              if (section.first == 1) ...[
+                                Container(
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 7,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: banner,
+                                    border: Border.all(color: ornament),
+                                    borderRadius: BorderRadius.circular(22),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        '❖',
+                                        style: TextStyle(
+                                          color: ornament,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          'سورة ${section.surah.name}',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontFamily: 'AmiriQuran',
+                                            color: ink,
+                                            fontSize: 27,
+                                            height: 1.8,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '❖',
+                                        style: TextStyle(
+                                          color: ornament,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (section.surah.id != 1 &&
+                                    section.surah.id != 9)
+                                  Text(
+                                    'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontFamily: 'AmiriQuran',
+                                      fontSize: size,
+                                      height: 1.9,
+                                      color: ink,
+                                    ),
+                                  ),
+                              ],
+                              _ConnectedVerses(
+                                key: ValueKey((page, section.surah.id)),
+                                surah: section.surah,
+                                first: section.first,
+                                last: section.last,
+                                fontSize: size,
+                                ink: ink,
+                                ornament: ornament,
+                                onTap: (ayah) =>
+                                    showVerse(context, section.surah, ayah),
+                                centered: page <= 2,
+                              ),
+                            ],
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(child: Divider(color: ornament)),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Text(
+                                    '﴿${arabicNumber(page)}﴾',
+                                    style: TextStyle(
+                                      color: ornament,
+                                      fontFamily: 'AmiriQuran',
+                                      fontSize: 20,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(child: Divider(color: ornament)),
+                              ],
+                            ),
                           ],
-                          _ConnectedVerses(
-                            key: ValueKey((page, section.surah.id)),
-                            surah: section.surah,
-                            first: section.first,
-                            last: section.last,
-                            fontSize: size,
-                            ink: ink,
-                            ornament: ornament,
-                            onTap: (ayah) => showVerse(context, section.surah, ayah),
-                            centered: page <= 2,
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        Row(children: [
-                          Expanded(child: Divider(color: ornament)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text('﴿${arabicNumber(page)}﴾', style: TextStyle(color: ornament, fontFamily: 'AmiriQuran', fontSize: 20)),
-                          ),
-                          Expanded(child: Divider(color: ornament)),
-                        ]),
-                      ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              )),
-            );
-          });
+              );
+            },
+          );
         },
       ),
     ),
@@ -532,9 +605,15 @@ class DigitalMushafPage extends StatelessWidget {
 /// wrapping each verse as a separate block. The original verse string is kept.
 class _ConnectedVerses extends StatefulWidget {
   const _ConnectedVerses({
-    super.key, required this.surah, required this.first, required this.last,
-    required this.fontSize, required this.ink, required this.ornament,
-    required this.onTap, required this.centered,
+    super.key,
+    required this.surah,
+    required this.first,
+    required this.last,
+    required this.fontSize,
+    required this.ink,
+    required this.ornament,
+    required this.onTap,
+    required this.centered,
   });
   final Surah surah;
   final int first, last;
@@ -551,7 +630,8 @@ class _ConnectedVersesState extends State<_ConnectedVerses> {
   final Map<int, TapGestureRecognizer> _taps = {};
 
   TapGestureRecognizer _tap(int ayah) => _taps.putIfAbsent(
-    ayah, () => TapGestureRecognizer()..onTap = () => widget.onTap(ayah),
+    ayah,
+    () => TapGestureRecognizer()..onTap = () => widget.onTap(ayah),
   );
 
   @override
@@ -566,14 +646,19 @@ class _ConnectedVersesState extends State<_ConnectedVerses> {
   Widget build(BuildContext context) => Text.rich(
     TextSpan(
       style: TextStyle(
-        fontFamily: 'AmiriQuran', fontSize: widget.fontSize,
-        height: 1.95, color: widget.ink,
+        fontFamily: 'AmiriQuran',
+        fontSize: widget.fontSize,
+        height: 1.95,
+        color: widget.ink,
       ),
       children: [
         for (var ayah = widget.first; ayah <= widget.last; ayah++) ...[
           TextSpan(text: widget.surah.verses[ayah - 1], recognizer: _tap(ayah)),
-          TextSpan(text: ' ۝${arabicNumber(ayah)} ', recognizer: _tap(ayah),
-            style: TextStyle(color: widget.ornament)),
+          TextSpan(
+            text: ' ۝${arabicNumber(ayah)} ',
+            recognizer: _tap(ayah),
+            style: TextStyle(color: widget.ornament),
+          ),
         ],
       ],
     ),

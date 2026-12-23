@@ -39,10 +39,44 @@ void _android() {
       );
     }
   }
-  s = s.replaceFirst(
-    'android:name=".MainActivity"',
-    'android:name="com.ryanheise.audioservice.AudioServiceActivity"',
-  );
+  const noorActivity = 'com.sadaqa.noor.nativeadhan.NoorActivity';
+  for (final name in [
+    '.MainActivity',
+    'com.ryanheise.audioservice.AudioServiceActivity',
+  ]) {
+    s = s.replaceFirst('android:name="$name"', 'android:name="$noorActivity"');
+  }
+  const nativePackage = 'com.sadaqa.noor.nativeadhan';
+  if (!s.contains('$nativePackage.AdhanPlaybackService"')) {
+    s = s.replaceFirst('</application>', '''
+      <service android:name="$nativePackage.AdhanPlaybackService"
+        android:exported="false" android:stopWithTask="false"
+        android:foregroundServiceType="mediaPlayback"/>
+      <receiver android:name="$nativePackage.AdhanAlarmReceiver" android:exported="false"/>
+      <receiver android:name="$nativePackage.AdhanStopReceiver" android:exported="false"/>
+      <receiver android:name="$nativePackage.AdhanRestoreReceiver" android:exported="false">
+        <intent-filter>
+          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+          <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+          <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+        </intent-filter>
+      </receiver>
+    </application>''');
+  }
+  final nativeTarget = Directory(
+    'android/app/src/main/java/com/sadaqa/noor/nativeadhan',
+  )..createSync(recursive: true);
+  for (final name in [
+    'NoorActivity',
+    'AdhanScheduler',
+    'AdhanAlarmReceiver',
+    'AdhanStopReceiver',
+    'AdhanRestoreReceiver',
+    'AdhanPlaybackService',
+  ]) {
+    File('tool/android_adhan/$name.java')
+        .copySync('${nativeTarget.path}/$name.java');
+  }
   s = s.replaceFirstMapped(
     RegExp(r'(<application\b[^>]*android:label=")[^"]*"'),
     (m) => '${m[1]}نُور"',
@@ -75,27 +109,43 @@ void _android() {
     if (!tag.contains('android:stopWithTask=')) {
       tag = tag.replaceFirst('>', ' android:stopWithTask="false">');
     } else {
-      tag = tag.replaceFirst(RegExp(r'android:stopWithTask="[^"]*"'), 'android:stopWithTask="false"');
+      tag = tag.replaceFirst(
+        RegExp(r'android:stopWithTask="[^"]*"'),
+        'android:stopWithTask="false"',
+      );
     }
     if (!tag.contains('android:foregroundServiceType=')) {
-      tag = tag.replaceFirst('>', ' android:foregroundServiceType="mediaPlayback">');
+      tag = tag.replaceFirst(
+        '>',
+        ' android:foregroundServiceType="mediaPlayback">',
+      );
     } else {
-      tag = tag.replaceFirst(RegExp(r'android:foregroundServiceType="[^"]*"'), 'android:foregroundServiceType="mediaPlayback"');
+      tag = tag.replaceFirst(
+        RegExp(r'android:foregroundServiceType="[^"]*"'),
+        'android:foregroundServiceType="mediaPlayback"',
+      );
     }
     if (!tag.contains('android:exported=')) {
       tag = tag.replaceFirst('>', ' android:exported="true">');
     } else {
-      tag = tag.replaceFirst(RegExp(r'android:exported="[^"]*"'), 'android:exported="true"');
+      tag = tag.replaceFirst(
+        RegExp(r'android:exported="[^"]*"'),
+        'android:exported="true"',
+      );
     }
     return tag;
   });
-  if (!s.contains('com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"')) {
+  if (!s.contains(
+    'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"',
+  )) {
     s = s.replaceFirst('</application>', '''
       <receiver android:exported="false"
         android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>
     </application>''');
   }
-  if (!s.contains('com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"')) {
+  if (!s.contains(
+    'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
+  )) {
     s = s.replaceFirst('</application>', '''
       <receiver android:exported="false"
         android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -108,7 +158,9 @@ void _android() {
       </receiver>
     </application>''');
   }
-  if (!s.contains('com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"')) {
+  if (!s.contains(
+    'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"',
+  )) {
     s = s.replaceFirst('</application>', """
       <receiver android:exported="false"
         android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"/>
@@ -116,7 +168,11 @@ void _android() {
   }
   // Fail early in CI rather than silently packaging an app without media controls.
   for (final required in [
-    'com.ryanheise.audioservice.AudioServiceActivity',
+    noorActivity,
+    '$nativePackage.AdhanPlaybackService',
+    '$nativePackage.AdhanAlarmReceiver',
+    '$nativePackage.AdhanStopReceiver',
+    '$nativePackage.AdhanRestoreReceiver',
     'com.ryanheise.audioservice.AudioService"',
     'com.ryanheise.audioservice.MediaButtonReceiver',
     'android.media.browse.MediaBrowserService',
@@ -130,7 +186,8 @@ void _android() {
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
     'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"',
   ]) {
-    if (!s.contains(required)) throw StateError('Android media configuration missing: $required');
+    if (!s.contains(required))
+      throw StateError('Android media configuration missing: $required');
   }
   file.writeAsStringSync(s);
 
@@ -141,7 +198,15 @@ void _android() {
   File('assets/audio/madinah_fajr.mp3')
       .copySync('${resources.path}/madinah_fajr.mp3');
   final rawNames = <String>['madinah_adhan', 'madinah_fajr'];
-  for (final id in ['makkah', 'naqshbandi', 'rifaat', 'minshawi', 'banna', 'abdulbasit', 'husary']) {
+  for (final id in [
+    'makkah',
+    'naqshbandi',
+    'rifaat',
+    'minshawi',
+    'banna',
+    'abdulbasit',
+    'husary',
+  ]) {
     final mp3 = File('assets/audio/${id}_adhan.mp3');
     final caf = File('assets/audio/${id}_alert.caf');
     if (mp3.existsSync() && caf.existsSync()) {
@@ -214,11 +279,16 @@ void _ios() {
       '\t<key>UIBackgroundModes</key>\n\t<array>\n\t\t<string>audio</string>\n\t</array>\n',
     );
   } else {
-    final backgroundModes = RegExp(r'<key>UIBackgroundModes</key>\s*<array>([\s\S]*?)</array>');
+    final backgroundModes = RegExp(
+      r'<key>UIBackgroundModes</key>\s*<array>([\s\S]*?)</array>',
+    );
     s = s.replaceFirstMapped(backgroundModes, (match) {
       final content = match[1]!;
       if (content.contains('<string>audio</string>')) return match[0]!;
-      return match[0]!.replaceFirst('</array>', '\t<string>audio</string>\n\t</array>');
+      return match[0]!.replaceFirst(
+        '</array>',
+        '\t<string>audio</string>\n\t</array>',
+      );
     });
   }
   if (!s.contains('NSLocationWhenInUseUsageDescription')) {
@@ -226,7 +296,9 @@ void _ios() {
       '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>لحساب أوقات الصلاة واتجاه القبلة على جهازك.</string>\n',
     );
   }
-  final displayName = RegExp(r'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)');
+  final displayName = RegExp(
+    r'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)',
+  );
   if (displayName.hasMatch(s)) {
     s = s.replaceFirstMapped(displayName, (m) => '${m[1]}نُور${m[2]}');
   } else {

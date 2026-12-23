@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/mushaf.dart';
 import '../data/repository.dart';
@@ -293,6 +294,240 @@ class _VerseSearchScreenState extends State<VerseSearchScreen> {
           ],
         );
       },
+    ),
+  );
+}
+
+enum VerseTafsir { muyassar, muharrar, tabari }
+
+/// Load one surah at a time to avoid decoding the entire 41 MB book on launch.
+class TabariRepository {
+  static int? _lastId;
+  static Future<List<String>>? _last;
+
+  static Future<List<String>> surah(int id) {
+    if (id < 1 || id > 114) throw ArgumentError.value(id);
+    if (_lastId != id || _last == null) {
+      _lastId = id;
+      _last = _load(id);
+    }
+    return _last!;
+  }
+
+  static Future<List<String>> _load(int id) async {
+    try {
+      return List<String>.from(
+        jsonDecode(await rootBundle.loadString('assets/data/tabari/$id.json'))
+            as List,
+      );
+    } catch (_) {
+      if (_lastId == id) {
+        _lastId = null;
+        _last = null;
+      }
+      rethrow;
+    }
+  }
+
+  // The source has seven empty verse slots where the commentary is grouped
+  // under a neighbouring verse. These references were checked against the
+  // headings and text of the original entries; keep the source files intact.
+  static const groupedEntries = <(int, int), int>{
+    (4, 168): 169,
+    (26, 16): 17,
+    (26, 205): 206,
+    (37, 25): 26,
+    (37, 62): 63,
+    (37, 103): 104,
+    (50, 13): 12,
+  };
+
+  static Future<String> verse(int surahId, int ayah) async {
+    final entries = await surah(surahId);
+    final text = entries[ayah - 1];
+    if (text.trim().isNotEmpty) return text;
+    final group = groupedEntries[(surahId, ayah)];
+    if (group == null) {
+      return 'لا يوجد مدخل مستقل لهذه الآية في بيانات المصدر.';
+    }
+    return 'ورد تفسير هذه الآية ضمن مجموعة آيات في المصدر؛ يُعرض المقطع المرتبط بها (المدخل $group).\n\n${entries[group - 1]}';
+  }
+}
+
+Future<VerseTafsir?> chooseVerseTafsir(BuildContext context) =>
+    showModalBottomSheet<VerseTafsir>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('اختر التفسير', style: Theme.of(sheet).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              ListTile(
+                key: const ValueKey('tafsir-muyassar'),
+                leading: const Icon(Icons.menu_book_outlined),
+                title: const Text('التفسير الميسر'),
+                subtitle: const Text('داخل التطبيق · بدون إنترنت'),
+                onTap: () => Navigator.pop(sheet, VerseTafsir.muyassar),
+              ),
+              ListTile(
+                key: const ValueKey('tafsir-muharrar'),
+                leading: const Icon(Icons.open_in_new),
+                title: const Text('التفسير المحرر'),
+                subtitle: const Text('موسوعة الدرر السنية · الموقع الرسمي'),
+                onTap: () => Navigator.pop(sheet, VerseTafsir.muharrar),
+              ),
+              ListTile(
+                key: const ValueKey('tafsir-tabari'),
+                leading: const Icon(Icons.menu_book_outlined),
+                title: const Text('تفسير الطبري'),
+                subtitle: const Text('جامع البيان · بدون إنترنت'),
+                onTap: () => Navigator.pop(sheet, VerseTafsir.tabari),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+Future<void> showVerseTafsir(
+  BuildContext context,
+  Surah surah,
+  int ayah,
+) async {
+  final selection = await chooseVerseTafsir(context);
+  if (selection == null || !context.mounted) return;
+  if (selection == VerseTafsir.muharrar) {
+    // Dorar's public links are grouped by verse ranges, so the official
+    // surah page is used rather than incorrectly guessing a section number.
+    final url = Uri.https('dorar.net', '/tafseer/${surah.id}');
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'التفسير المحرر · ${surah.name} · الآية $ayah',
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                surah.verses[ayah - 1],
+                style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 24),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'افتح صفحة السورة الرسمية في موسوعة الدرر السنية ثم اختر المجموعة التي تشمل الآية. يتطلب الإنترنت. لم يتم تضمين نص الموسوعة لاحتياجه إلى إذن استخدام.',
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('فتح التفسير المحرر'),
+                onPressed: () async {
+                  try {
+                    if (!await launchUrl(
+                      url,
+                      mode: LaunchMode.externalApplication,
+                    )) {
+                      throw StateError('Could not open source');
+                    }
+                  } catch (_) {
+                    if (sheet.mounted)
+                      ScaffoldMessenger.of(sheet).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'تعذر فتح الموقع الرسمي. تحقق من الإنترنت.',
+                          ),
+                        ),
+                      );
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+
+  final isTabari = selection == VerseTafsir.tabari;
+  final title = isTabari ? 'تفسير الطبري' : 'التفسير الميسر';
+  final future = isTabari
+      ? TabariRepository.verse(surah.id, ayah)
+      : TafsirRepository.data.then((data) {
+          final entry = data[surah.id - 1][ayah - 1];
+          return entry.footnotes.isEmpty
+              ? entry.text
+              : '${entry.text}\n\n${entry.footnotes}';
+        });
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(sheet).height * .8,
+        child: Loader<String>(
+          future: future,
+          builder: (data) {
+            final paragraphs = data
+                .split('\n')
+                .where((line) => line.trim().isNotEmpty)
+                .toList();
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              itemCount: paragraphs.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '$title · ${surah.name} · الآية $ayah',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isTabari
+                            ? 'المصدر: مركز تفسير للدراسات القرآنية (CC BY 4.0)'
+                            : 'المصدر: التفسير الميسر، مجمع الملك فهد',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        surah.verses[ayah - 1],
+                        style: const TextStyle(
+                          fontFamily: 'AmiriQuran',
+                          fontSize: 30,
+                          height: 2,
+                        ),
+                      ),
+                      const Divider(),
+                    ],
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SelectableText(
+                    paragraphs[index - 1],
+                    style: const TextStyle(fontSize: 20, height: 1.8),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ),
     ),
   );
 }

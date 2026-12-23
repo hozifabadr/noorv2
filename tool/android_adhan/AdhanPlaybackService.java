@@ -1,0 +1,265 @@
+package com.sadaqa.noor.nativeadhan;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
+
+/** Foreground playback is independent of the notification's sound and the
+ * Flutter Activity. Expanding the notification shade never stops this player. */
+public final class AdhanPlaybackService extends Service {
+    private static final String CHANNEL = "noor_adhan_playback_v1";
+    private static final String FALLBACK_CHANNEL = "noor_adhan_fallback_v1";
+    private static final int NOTIFICATION_ID = 729100;
+    private static final AudioAttributes ATTRIBUTES = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
+    private static int activeId = -1;
+    private MediaPlayer player;
+    private AudioManager audio;
+    private AudioFocusRequest focusRequest;
+    private boolean hasFocus;
+    private boolean prepared;
+    private boolean resumedOnFocus;
+    private boolean foreground;
+
+    static boolean isActive() { return activeId >= 0; }
+
+    static void stopCurrent(Context context, int id) {
+        if (id >= 0 && id == activeId) {
+            context.stopService(new Intent(context, AdhanPlaybackService.class));
+        }
+    }
+
+    private static NotificationManager manager(Context c) {
+        return (NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
+    }
+
+    private static int icon(Context c) {
+        int icon = c.getResources().getIdentifier("ic_notification", "drawable", c.getPackageName());
+        return icon == 0 ? android.R.drawable.ic_lock_idle_alarm : icon;
+    }
+
+    private static void createChannel(Context c) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL,
+                    "الأذان الكامل وإيقافه", NotificationManager.IMPORTANCE_HIGH);
+            // The MP3 is played by MediaPlayer, not the notification ringtone.
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.setDescription("إشعار ثابت أثناء الأذان مع زر إيقاف الصوت");
+            manager(c).createNotificationChannel(channel);
+        }
+    }
+
+    static boolean notificationsAllowed(Context c) {
+        createChannel(c);
+        NotificationManager nm = manager(c);
+        if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return false;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = nm.getNotificationChannel(CHANNEL);
+            return channel != null && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        }
+        return true;
+    }
+
+    private static Notification.Builder builder(Context c, String channel) {
+        return Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, channel) : new Notification.Builder(c);
+    }
+
+    private Notification notification(Intent request) {
+        int id = request.getIntExtra("id", -1);
+        Intent stop = new Intent(this, AdhanStopReceiver.class)
+                .setAction(AdhanStopReceiver.STOP).putExtra("id", id);
+        PendingIntent stopPI = PendingIntent.getBroadcast(this, id, stop,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = builder(this, CHANNEL)
+                .setSmallIcon(icon(this))
+                .setContentTitle(request.getStringExtra("title"))
+                .setContentText("الأذان يعمل الآن • اضغط إيقاف الأذان لإيقافه")
+                .setStyle(new Notification.BigTextStyle().bigText("الأذان يعمل الآن. لإيقاف الصوت اضغط الزر الموجود بالأسفل."))
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setSound(null)
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,
+                        "إيقاف الأذان", stopPI).build());
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null) {
+            b.setContentIntent(PendingIntent.getActivity(this, 729101, launch,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
+        return b.build();
+    }
+
+    /** If the OS refuses a foreground service, preserve the prayer alert.
+     * This is the system notification fallback, not the controllable player. */
+    static void fallback(Context c, Intent request) {
+        if (!notificationsAllowed(c)) return;
+        int raw = c.getResources().getIdentifier(request.getStringExtra("raw"), "raw", c.getPackageName());
+        if (raw == 0) return;
+        Uri sound = Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + c.getPackageName() + "/" + raw);
+        // Separate channel per recording; notification channel sounds are immutable.
+        String channel = FALLBACK_CHANNEL + "_" + request.getStringExtra("raw");
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel n = new NotificationChannel(channel, "تنبيه الصلاة الاحتياطي", NotificationManager.IMPORTANCE_HIGH);
+            n.setSound(sound, ATTRIBUTES);
+            manager(c).createNotificationChannel(n);
+        }
+        Notification.Builder b = builder(c, channel).setSmallIcon(icon(c))
+                .setContentTitle(request.getStringExtra("title"))
+                .setContentText("تعذر تشغيل المشغل الكامل؛ هذا تنبيه الصلاة الاحتياطي")
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setAutoCancel(true).setSound(sound, ATTRIBUTES);
+        try { manager(c).notify(request.getIntExtra("id", NOTIFICATION_ID), b.build()); }
+        catch (RuntimeException e) { Log.w("NoorAdhan", "Fallback notification", e); }
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public int onStartCommand(Intent request, int flags, int startId) {
+        if (request == null || request.getIntExtra("id", -1) < 0) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        releasePlayer();
+        activeId = request.getIntExtra("id", -1);
+        createChannel(this);
+        try {
+            Notification note = notification(request);
+            // Promote immediately before preparing the audio or requesting focus.
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, note);
+            }
+            foreground = true;
+            if (!notificationsAllowed(this)) { stopSelf(); return START_NOT_STICKY; }
+            int raw = getResources().getIdentifier(request.getStringExtra("raw"), "raw", getPackageName());
+            if (raw == 0) throw new IllegalStateException("Missing adhan asset");
+            audio = (AudioManager)getSystemService(AUDIO_SERVICE);
+            if (!requestFocus()) {
+                // Respect calls, other exclusive audio, and system focus rules.
+                fallback(this, request);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            final MediaPlayer current = new MediaPlayer();
+            player = current;
+            current.setAudioAttributes(ATTRIBUTES);
+            current.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            current.setLooping(false);
+            try (AssetFileDescriptor afd = getResources().openRawResourceFd(raw)) {
+                if (afd == null) throw new IllegalStateException("Adhan resource could not be opened");
+                current.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            }
+            current.setOnPreparedListener(mp -> {
+                if (player != mp) return;
+                prepared = true;
+                if (hasFocus) mp.start();
+            });
+            current.setOnCompletionListener(mp -> { if (player == mp) stopSelf(); });
+            current.setOnErrorListener((mp, what, extra) -> {
+                if (player == mp) {
+                    Log.e("NoorAdhan", "Player error " + what + "/" + extra);
+                    fallback(this, request);
+                    stopSelf();
+                }
+                return true;
+            });
+            current.prepareAsync();
+        } catch (Exception error) {
+            Log.e("NoorAdhan", "Adhan playback", error);
+            fallback(this, request);
+            stopSelf();
+        }
+        return START_NOT_STICKY;
+    }
+
+    // A transient competing audio session (e.g. phone call) may pause and later
+    // resume playback. The notification drawer does not change audio focus.
+    private final AudioManager.OnAudioFocusChangeListener focusChange = change -> {
+        if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            hasFocus = true;
+            if (player != null && prepared && resumedOnFocus) {
+                try { player.start(); } catch (IllegalStateException ignored) {}
+            }
+            resumedOnFocus = false;
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            hasFocus = false;
+            stopSelf();
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            hasFocus = false;
+            resumedOnFocus = true;
+            if (player != null && prepared) {
+                try { if (player.isPlaying()) player.pause(); } catch (IllegalStateException ignored) {}
+            }
+        }
+    };
+
+    private boolean requestFocus() {
+        if (audio == null) return false;
+        int result;
+        if (Build.VERSION.SDK_INT >= 26) {
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(ATTRIBUTES).setWillPauseWhenDucked(true)
+                    .setOnAudioFocusChangeListener(focusChange).build();
+            result = audio.requestAudioFocus(focusRequest);
+        } else {
+            result = audio.requestAudioFocus(focusChange, AudioManager.STREAM_ALARM,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+        }
+        hasFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        return hasFocus;
+    }
+
+    private void releasePlayer() {
+        MediaPlayer old = player;
+        player = null;
+        prepared = false;
+        resumedOnFocus = false;
+        if (old != null) {
+            try { old.release(); } catch (RuntimeException ignored) {}
+        }
+        if (audio != null) {
+            if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) audio.abandonAudioFocusRequest(focusRequest);
+            else audio.abandonAudioFocus(focusChange);
+        }
+        focusRequest = null;
+        hasFocus = false;
+        audio = null;
+    }
+
+    @Override
+    public void onDestroy() {
+        activeId = -1;
+        releasePlayer();
+        if (foreground) {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+            else stopForeground(true);
+        }
+        super.onDestroy();
+    }
+}

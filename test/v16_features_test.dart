@@ -49,14 +49,27 @@ void main() {
   testWidgets('الضغط على آية يفتح التفسير أو السماع', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await Settings.init();
-    final surah = Surah.fromJson({'id': 1, 'name': 'الفاتحة', 'type': 'meccan', 'verses': ['بسم الله الرحمن الرحيم']});
+    final surah = Surah.fromJson({
+      'id': 1,
+      'name': 'الفاتحة',
+      'type': 'meccan',
+      'verses': ['بسم الله الرحمن الرحيم'],
+    });
     AyahAction? selected;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(
-      builder: (context) => TextButton(
-        onPressed: () async { selected = await showAyahActions(context, surah, 1); },
-        child: const Text('آية'),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await showAyahActions(context, surah, 1);
+              },
+              child: const Text('آية'),
+            ),
+          ),
+        ),
       ),
-    ))));
+    );
     await tester.tap(find.text('آية'));
     await tester.pumpAndSettle();
     expect(find.text('عرض التفسير'), findsOneWidget);
@@ -67,10 +80,14 @@ void main() {
   });
 
   test('دليل الصلاة والسنن الرواتب وأعداد الفرائض', () {
-    expect(PrayerGuide.pillars.length, 17);
-    expect(PrayerGuide.conditions.length, 5);
+    expect(PrayerGuide.pillars.length, 14);
+    expect(PrayerGuide.conditions.length, 9);
+    expect(PrayerGuide.obligations.length, 8);
     expect(PrayerGuide.prayers.map((p) => p.obligatory), [2, 4, 4, 3, 4]);
-    expect(PrayerGuide.prayers.fold<int>(0, (n, p) => n + p.before + p.after), 12);
+    expect(
+      PrayerGuide.prayers.fold<int>(0, (n, p) => n + p.before + p.after),
+      10,
+    );
     expect(PrayerGuide.prayers.every((p) => p.hadiths.isNotEmpty), isTrue);
     expect(PrayerGuide.virtues.every((h) => h.source.isNotEmpty), isTrue);
   });
@@ -89,15 +106,26 @@ void main() {
       final library = await HadithLibrary.load(collection);
       expect(library.records.length, collection.count);
       expect(library.records.map((h) => h.id).toSet().length, collection.count);
-      expect(library.books.length, collection == HadithCollection.bukhari ? 97 : 56);
+      expect(
+        library.books.length,
+        collection == HadithCollection.bukhari ? 97 : 56,
+      );
       expect(library.records.every((h) => h.text.trim().isNotEmpty), isTrue);
       expect(library.search('الصلاة'), isNotEmpty);
       expect(library.search('٦٥٦'), isNotEmpty);
     }
     final bukhari = await HadithLibrary.load(HadithCollection.bukhari);
-    expect(bukhari.search('إنما الأعمال بالنيات').any((h) => h.numbers.contains('1')), isTrue);
+    expect(
+      bukhari
+          .search('إنما الأعمال بالنيات')
+          .any((h) => h.numbers.contains('1')),
+      isTrue,
+    );
     expect(bukhari.search('١').first.numbers, contains('1'));
-    expect((await rootBundle.load('assets/audio/startup_dua.mp3')).lengthInBytes, greaterThan(30000));
+    expect(
+      (await rootBundle.load('assets/audio/startup_dua.mp3')).lengthInBytes,
+      greaterThan(30000),
+    );
     expect(normalizeHadithSearch('الأَعْمَالُ ١٢٣'), 'الاعمال 123');
   });
 }
