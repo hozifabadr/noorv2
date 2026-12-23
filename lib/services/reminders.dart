@@ -483,6 +483,24 @@ class Reminders extends ChangeNotifier {
       final oldExact = exact;
       await _checkPermissions();
       final mustRegister = force || !_registeredOnce || oldExact != exact;
+      const salawatId = 729001;
+      final existing = await _plugin.pendingNotificationRequests();
+      if (pref.enabled && pref.salawat && notificationsAllowed) {
+        if (!existing.any((r) => r.id == salawatId)) {
+          await _plugin.periodicallyShow(
+            salawatId, 'الصلاة على النبي ﷺ', 'صلِّ على محمد ﷺ',
+            RepeatInterval.hourly,
+            const NotificationDetails(
+              android: AndroidNotificationDetails('noor_salawat_v1', 'الصلاة على النبي',
+                importance: Importance.high, playSound: true),
+              iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+        }
+      } else {
+        await _plugin.cancel(salawatId);
+      }
       final before = await _plugin.pendingNotificationRequests();
       final old = {for (final item in before) item.id: item.payload};
       final plan = pref.enabled && notificationsAllowed
@@ -491,7 +509,7 @@ class Reminders extends ChangeNotifier {
               DateTime.now(),
               days: Platform.isIOS ? 6 : 30,
               deviceZone: zone,
-              limit: Platform.isIOS ? 60 : 500,
+              limit: Platform.isIOS ? 59 : 500,
             )
           : <PlannedReminder>[];
       // On Android, migrate exact voice alarms to the native player. Keep

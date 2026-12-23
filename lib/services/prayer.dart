@@ -172,6 +172,7 @@ class PrayerPreferences extends ChangeNotifier {
     notifyListeners();
   }
   bool get adhan => _prefs.getBool('reminderAdhan') ?? true;
+  bool get salawat => _prefs.getBool('reminderSalawat') ?? false;
   bool get adhkar => _prefs.getBool('reminderAdhkar') ?? true;
   bool get monThu => _prefs.getBool('reminderMonThu') ?? true;
   bool get whiteDays => _prefs.getBool('reminderWhiteDays') ?? true;

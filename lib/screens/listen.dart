@@ -174,6 +174,7 @@ class ReciterScreen extends StatefulWidget {
 
 class _ReciterScreenState extends State<ReciterScreen> {
   bool savedOnly = false;
+  String surahQuery = '';
   Reciter get reciter => widget.reciter;
 
   @override
@@ -198,10 +199,29 @@ class _ReciterScreenState extends State<ReciterScreen> {
           return AnimatedBuilder(
             animation: downloads,
             builder: (context, _) {
-              final ids = savedOnly
-                  ? reciter.surahs.where((id) => downloads.isDownloaded(reciter.urlFor(id))).toList()
-                  : reciter.surahs;
+              final query = normalizeArabic(surahQuery).replaceAll('سوره', '');
+              final digits = query.split('').map((c) {
+                final i = '٠١٢٣٤٥٦٧٨٩'.indexOf(c);
+                final j = '۰۱۲۳۴۵۶۷۸۹'.indexOf(c);
+                return i >= 0 ? '$i' : j >= 0 ? '$j' : c;
+              }).join();
+              final ids = reciter.surahs.where((id) =>
+                (!savedOnly || downloads.isDownloaded(reciter.urlFor(id))) &&
+                (query.isEmpty || normalizeArabic(names[id] ?? '').contains(query) ||
+                 '$id' == digits)).toList();
               return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'ابحث باسم السورة أو رقمها',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (v) => setState(() => surahQuery = v),
+                  ),
+                ),
+                SwitchListTile(title: const Text('السور المحملة فقط'),
+                  value: savedOnly, onChanged: (v) => setState(() => savedOnly = v)),
                 ListTile(
                   title: Text(reciter.moshaf),
                   subtitle: Text(savedOnly
@@ -209,7 +229,7 @@ class _ReciterScreenState extends State<ReciterScreen> {
                     : '${ids.length} سورة · ${reciter.source}'),
                 ),
                 Expanded(child: ids.isEmpty
-                  ? const Center(child: Text('لا توجد سور محملة لهذا التسجيل'))
+                  ? const Center(child: Text('لا توجد سور مطابقة'))
                   : ListView.builder(
                     itemCount: ids.length,
                     itemBuilder: (context, i) {

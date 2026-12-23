@@ -166,12 +166,17 @@ class QuranAudio {
     AyahReciter reciter,
     Surah surah,
     int from,
-    int to,
-  ) async {
+    int to, {
+    int repeat = 1, int groupRepeat = 1, double speed = 1.0, int waitSeconds = 0,
+  }) async {
     final ayat = ayahRange(surah, from, to);
     await Reminders.instance.requestMediaPermissionOnce();
     final sources = <AudioSource>[];
+    final downloads = QuranDownloads.instance;
+    await downloads.init();
+    for (var group = 0; group < (groupRepeat == 0 ? 1 : groupRepeat); group++) {
     for (final ayah in ayat) {
+    for (var r = 0; r < repeat; r++) {
       final uri = reciter.urlFor(surah.id, ayah);
       final item = MediaItem(
         id: uri.toString(),
@@ -181,9 +186,16 @@ class QuranAudio {
         artUri: _artwork,
         extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
       );
-      sources.add(AudioSource.uri(uri, tag: item));
+      final local = downloads.localFile(uri);
+      sources.add(local == null ? AudioSource.uri(uri, tag: item) : AudioSource.file(local.path, tag: item));
+      if (waitSeconds > 0) {
+        sources.add(AudioSource.asset('assets/audio/repeat_silence_$waitSeconds.wav', tag: item));
+      }
     }
-    await player.setLoopMode(LoopMode.off);
+    }
+    }
+    await player.setSpeed(speed);
+    await player.setLoopMode(groupRepeat == 0 ? LoopMode.all : LoopMode.off);
     await player.setShuffleModeEnabled(false);
     await player.setAudioSources(sources, initialIndex: 0);
     await handler.play();
@@ -212,6 +224,7 @@ class QuranAudio {
     if (sources.isEmpty) {
       throw StateError('لا توجد تسجيلات محمّلة ومتاحة في هذه القائمة');
     }
+    await player.setSpeed(1.0);
     await player.setLoopMode(LoopMode.off);
     await player.setShuffleModeEnabled(false);
     await player.setAudioSources(sources, initialIndex: 0);
@@ -252,6 +265,8 @@ class QuranAudio {
             : AudioSource.file(file.path, tag: tag),
       );
     }
+    await player.setSpeed(1.0);
+    await player.setLoopMode(LoopMode.off);
     await player.setAudioSources(sources, initialIndex: ids.indexOf(surah));
     await handler.play();
   }

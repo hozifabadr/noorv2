@@ -155,10 +155,13 @@ class AyahPlaybackSelection {
     this.to,
     this.reciter,
     this.saveFavorite,
+    this.repeat, this.groupRepeat, this.speed, this.waitSeconds,
   );
   final int from, to;
   final AyahReciter reciter;
   final bool saveFavorite;
+  final int repeat, groupRepeat, waitSeconds;
+  final double speed;
 }
 
 /// Defaults to the tapped verse and the persisted favorite, but allows
@@ -172,6 +175,8 @@ Future<AyahPlaybackSelection?> showAyahPlaybackSelection(
   var to = ayah;
   var reciter = Settings.favoriteAyahReciter.value;
   var saveFavorite = false;
+  var repeat = 1, groupRepeat = 1, waitSeconds = 0;
+  var speed = 1.0;
   return showModalBottomSheet<AyahPlaybackSelection>(
     context: context,
     showDragHandle: true,
@@ -276,8 +281,31 @@ Future<AyahPlaybackSelection?> showAyahPlaybackSelection(
                 onChanged: (value) =>
                     setState(() => saveFavorite = value ?? false),
               ),
-              Text(
-                'سيتم تشغيل ${to - from + 1} آية بالترتيب، ثم يتوقف المشغل. يتطلب اتصالًا بالإنترنت.',
+              const Text('تكرار كل آية'),
+              Wrap(spacing: 8, children: [
+                for (final n in [1, 3, 5, 10])
+                  ChoiceChip(label: Text('$n'), selected: repeat == n,
+                    onSelected: (_) => setState(() => repeat = n)),
+              ]),
+              const Text('تكرار مجموعة الآيات'),
+              Wrap(spacing: 8, children: [
+                for (final n in [1, 3, 5, 0])
+                  ChoiceChip(label: Text(n == 0 ? 'مستمر' : '$n'),
+                    selected: groupRepeat == n,
+                    onSelected: (_) => setState(() => groupRepeat = n)),
+              ]),
+              const Text('سرعة التلاوة'),
+              Wrap(spacing: 8, children: [
+                for (final n in [0.75, 1.0, 1.25, 1.5])
+                  ChoiceChip(label: Text('${n}×'), selected: speed == n,
+                    onSelected: (_) => setState(() => speed = n)),
+              ]),
+              const Text('وقت الانتظار للترديد خلف الشيخ'),
+              DropdownButton<int>(
+                value: waitSeconds, isExpanded: true,
+                items: [for (final n in [0, 2, 3, 5, 10])
+                  DropdownMenuItem(value: n, child: Text(n == 0 ? 'بدون انتظار' : '$n ثانية'))],
+                onChanged: (v) { if (v != null) setState(() => waitSeconds = v); },
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -286,7 +314,7 @@ Future<AyahPlaybackSelection?> showAyahPlaybackSelection(
                 label: const Text('تشغيل الآيات'),
                 onPressed: () => Navigator.pop(
                   sheet,
-                  AyahPlaybackSelection(from, to, reciter, saveFavorite),
+                  AyahPlaybackSelection(from, to, reciter, saveFavorite, repeat, groupRepeat, speed, waitSeconds),
                 ),
               ),
             ],
@@ -316,6 +344,8 @@ Future<void> listenToAyah(BuildContext context, Surah surah, int ayah) async {
       surah,
       selection.from,
       selection.to,
+      repeat: selection.repeat, groupRepeat: selection.groupRepeat,
+      speed: selection.speed, waitSeconds: selection.waitSeconds,
     );
   } on PlayerInterruptedException {
     // Another selection or Stop superseded this request.

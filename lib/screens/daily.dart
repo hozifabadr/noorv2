@@ -1055,6 +1055,11 @@ class _ReminderScreenState extends State<ReminderScreen> {
                 'على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.',
               ),
             const Divider(),
+            _switch('الصلاة على النبي ﷺ كل ساعة', 'reminderSalawat', prefs.salawat),
+            const ListTile(
+              title: Text('صوت التذكيرات'),
+              subtitle: Text('صوت النظام حتى إضافة تسجيل بشري موثوق'),
+            ),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[
               _timeTile(

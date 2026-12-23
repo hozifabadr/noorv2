@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'home.dart';
@@ -21,6 +22,7 @@ class NoorSplash extends StatefulWidget {
 class _NoorSplashState extends State<NoorSplash>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _animation;
+  final String _dua = DateTime.now().millisecondsSinceEpoch % 2 == 0 ? startupDua : 'اللَّهُمَّ اجْعَلِ الْقُرْآنَ رَبِيعَ قُلُوبِنَا وَنُورَ صُدُورِنَا';
   bool _started = false;
   bool _leaving = false;
   bool _visualDone = false;
@@ -76,7 +78,10 @@ class _NoorSplashState extends State<NoorSplash>
         return;
       final player = AudioPlayer();
       _voice = player;
-      await player.setAsset('assets/audio/startup_dua.mp3');
+      final asset = _dua == startupDua ? 'assets/audio/startup_dua_human.mp3' : 'assets/audio/startup_quran_human.mp3';
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      if (!manifest.listAssets().contains(asset)) return;
+      await player.setAsset(asset);
       if (!mounted || _leaving || !identical(_voice, player)) return;
       await player.play();
     } catch (e) {
@@ -182,16 +187,18 @@ class _NoorSplashState extends State<NoorSplash>
                     const SizedBox(height: 16),
                     Opacity(
                       opacity: duaReveal,
-                      child: const Text(
-                        startupDua,
+                      child: Text(
+                        _dua,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: gold,
                           fontSize: 22,
                           height: 1.9,
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Container(width: 160 * duaReveal, height: 2, color: gold),
                     const SizedBox(height: 22),
                     TextButton.icon(
                       onPressed: _finish,
