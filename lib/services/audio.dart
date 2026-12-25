@@ -13,6 +13,7 @@ import 'downloads.dart';
 import 'ayah_reciters.dart';
 import '../data/repository.dart';
 import 'playlists.dart';
+import 'session.dart';
 
 enum RecitationType {
   murattal('ترتيل'),
@@ -82,6 +83,7 @@ class QuranAudio {
   static late final NoorAudioHandler handler;
   static Future<void> stop() => handler.stop();
   static Uri? _artwork;
+  static Uri? get artwork => _artwork;
 
   /// Configure media playback (including interruption handling) rather than
   /// phone-call audio. The app logo is local, so notification art needs no web request.
@@ -307,7 +309,23 @@ class NoorAudioHandler extends BaseAudioHandler {
     _publish();
   }
 
+  void refreshState() => _publish();
+
   void _publish() {
+    if (PlaybackSession.instance.holding) {
+      // An idle state would end the background service while the connection
+      // is down, so report buffering until playback continues.
+      playbackState.add(
+        PlaybackState(
+          processingState: AudioProcessingState.buffering,
+          playing: true,
+          controls: const [MediaControl.pause, MediaControl.stop],
+          androidCompactActionIndices: const [0, 1],
+          updatePosition: PlaybackSession.instance.position,
+        ),
+      );
+      return;
+    }
     final processing = player.processingState;
     final active = processing != ProcessingState.idle;
     final playing =
@@ -350,7 +368,12 @@ class NoorAudioHandler extends BaseAudioHandler {
   }
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() async {
+    PlaybackSession.instance.remember();
+    PlaybackSession.instance.cancelReconnect();
+    await player.pause();
+    _publish();
+  }
 
   @override
   Future<void> seek(Duration position) => player.seek(position);
@@ -374,6 +397,8 @@ class NoorAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> stop() async {
+    PlaybackSession.instance.remember();
+    PlaybackSession.instance.cancelReconnect();
     await player.stop();
     mediaItem.add(null);
     playbackState.add(

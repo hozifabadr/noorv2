@@ -235,7 +235,7 @@ void _android() {
   // Keep the icon and notification sound when building release with R8.
   File('${resources.path}/noor_keep.xml').writeAsStringSync('''
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notification,${rawNames.map((name) => '@raw/$name').join(',')}" />
+    tools:keep="@drawable/ic_notification,@drawable/audio_service_*,${rawNames.map((name) => '@raw/$name').join(',')}" />
 ''');
 
   final kts = File('android/app/build.gradle.kts');

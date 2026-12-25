@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import '../data/repository.dart';
 import '../services/audio.dart';
 import '../services/downloads.dart';
+import '../services/session.dart';
 import 'devotional.dart';
 import 'common.dart';
 import 'playlists.dart' as playlist_ui;
@@ -308,7 +309,14 @@ class RecordingTile extends StatelessWidget {
 
   Future<void> _play(BuildContext context) async {
     try {
-      await onPlay();
+      final session = PlaybackSession.instance;
+      // The last recording heard continues from where it stopped.
+      if (QuranAudio.player.processingState == ProcessingState.idle &&
+          session.isSaved(uri)) {
+        await session.resume();
+      } else {
+        await onPlay();
+      }
     } on PlayerInterruptedException {
       // A different recording was selected while loading.
     } catch (_) {
@@ -492,14 +500,77 @@ class MiniPlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: PlaybackSession.instance,
+      builder: (context, _) => _player(context),
+    );
+  }
+
+  /// Shown while waiting for the connection, or after reopening the app.
+  Widget _savedBar(BuildContext context) {
+    final session = PlaybackSession.instance;
+    final item = session.saved;
+    if (item == null || (!session.reconnecting && !session.showSaved)) {
+      return const SizedBox.shrink();
+    }
+    final colors = Theme.of(context).colorScheme;
+    final at = session.position;
+    final stamp = '${at.inMinutes}:${(at.inSeconds % 60).toString().padLeft(2, '0')}';
+    final waiting = session.reconnecting;
+    Future<void> resume() async {
+      try {
+        await session.resume();
+      } on PlayerInterruptedException {
+        // A different recording was selected while loading.
+      } catch (_) {
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر التشغيل. تحقق من الاتصال بالإنترنت.')),
+        );
+      }
+    }
+    return Material(
+      color: colors.primaryContainer,
+      child: ListTile(
+        dense: true,
+        leading: waiting
+            ? const SizedBox(width: 22, height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.history),
+        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          waiting
+              ? 'انقطع الاتصال، سيكمل من $stamp عند رجوع النت'
+              : '${item.artist ?? ''} • وقفت عند $stamp',
+          maxLines: 2, overflow: TextOverflow.ellipsis,
+        ),
+        onTap: waiting ? null : resume,
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (!waiting)
+            IconButton(tooltip: 'متابعة الاستماع',
+              icon: const Icon(Icons.play_arrow), onPressed: resume),
+          IconButton(
+            tooltip: 'إغلاق',
+            icon: const Icon(Icons.close),
+            onPressed: () async {
+              session.dismiss();
+              await QuranAudio.stop();
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _player(BuildContext context) {
     final player = QuranAudio.player;
     return StreamBuilder<PlayerState>(
       stream: player.playerStateStream,
       initialData: player.playerState,
       builder: (context, playback) {
         final state = playback.data ?? player.playerState;
-        if (state.processingState == ProcessingState.idle) {
-          return const SizedBox.shrink();
+        if (PlaybackSession.instance.reconnecting ||
+            state.processingState == ProcessingState.idle) {
+          return _savedBar(context);
         }
         return StreamBuilder<SequenceState>(
           stream: player.sequenceStateStream,
@@ -548,7 +619,11 @@ class MiniPlayer extends StatelessWidget {
                             completed ? 'إعادة التشغيل' : playing ? 'إيقاف مؤقت' : 'تشغيل',
                             playing ? QuranAudio.handler.pause : QuranAudio.handler.play),
                         control(Icons.skip_next, 'التالي', player.hasNext ? QuranAudio.handler.skipToNext : null),
-                        control(Icons.close, 'إيقاف التلاوة وإغلاق المشغل', QuranAudio.stop),
+                        control(Icons.close, 'إيقاف التلاوة وإغلاق المشغل', () async {
+                          PlaybackSession.instance.remember();
+                          PlaybackSession.instance.dismiss();
+                          await QuranAudio.stop();
+                        }),
                       ],
                     )),
                   ]),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
 
 import '../services/playlists.dart';
+import '../services/session.dart';
 import '../services/audio.dart';
 import 'listen.dart';
 
@@ -207,7 +209,16 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                         NowPlayingBuilder.toggle();
                         return;
                       }
-                      try { await QuranAudio.playPlaylist(current.entries.skip(index).toList()); }
+                      try {
+                        final session = PlaybackSession.instance;
+                        final uri = Uri.tryParse(entry.uri);
+                        if (uri != null && session.isSaved(uri) &&
+                            QuranAudio.player.processingState == ProcessingState.idle) {
+                          await session.resume();
+                        } else {
+                          await QuranAudio.playPlaylist(current.entries.skip(index).toList());
+                        }
+                      }
                       catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', '')))); }
                     },
                     trailing: IconButton(tooltip: 'إزالة من القائمة', icon: const Icon(Icons.remove_circle_outline),
