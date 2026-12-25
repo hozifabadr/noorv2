@@ -253,6 +253,47 @@ class _ReciterScreenState extends State<ReciterScreen> {
   }
 }
 
+/// Rebuilds with the playback state of one recording, so the row that was
+/// pressed shows pause while it plays and play again once paused.
+class NowPlayingBuilder extends StatelessWidget {
+  const NowPlayingBuilder({super.key, required this.id, required this.builder});
+  final String id;
+  final Widget Function(BuildContext context, bool current, bool playing, bool loading) builder;
+
+  /// Pause or resume the recording that is already loaded.
+  static void toggle() {
+    final player = QuranAudio.player;
+    final playing = player.playing &&
+        player.processingState != ProcessingState.completed;
+    playing ? QuranAudio.handler.pause() : QuranAudio.handler.play();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = QuranAudio.player;
+    return StreamBuilder<PlayerState>(
+      stream: player.playerStateStream,
+      initialData: player.playerState,
+      builder: (context, _) => StreamBuilder<SequenceState>(
+        stream: player.sequenceStateStream,
+        initialData: player.sequenceState,
+        builder: (context, _) {
+          final tag = player.sequenceState.currentSource?.tag;
+          final state = player.processingState;
+          final current = state != ProcessingState.idle &&
+              tag is MediaItem && tag.id == id;
+          final playing = current && player.playing &&
+              state != ProcessingState.completed;
+          final loading = current &&
+              (state == ProcessingState.loading ||
+                  state == ProcessingState.buffering);
+          return builder(context, current, playing, loading);
+        },
+      ),
+    );
+  }
+}
+
 /// Same play/download/delete interaction for Quran and devotional recordings.
 class RecordingTile extends StatelessWidget {
   const RecordingTile({
@@ -334,7 +375,10 @@ class RecordingTile extends StatelessWidget {
         final saved = downloads.isDownloaded(uri);
         final running = downloads.job(uri);
         final pct = running?.progress;
-        return ListTile(
+        return NowPlayingBuilder(
+          id: uri.toString(),
+          builder: (context, current, playing, loading) => ListTile(
+          selected: current,
           leading: leading ?? const CircleAvatar(child: Icon(Icons.headphones)),
           title: Text(title),
           subtitle: Column(
@@ -351,12 +395,15 @@ class RecordingTile extends StatelessWidget {
               ],
             ],
           ),
-          onTap: () => _play(context),
+          onTap: current ? NowPlayingBuilder.toggle : () => _play(context),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
-              tooltip: 'تشغيل التسجيل',
-              icon: const Icon(Icons.play_arrow),
-              onPressed: () => _play(context),
+              tooltip: playing ? 'إيقاف مؤقت' : 'تشغيل التسجيل',
+              icon: loading && playing
+                ? const SizedBox(width: 20, height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(playing ? Icons.pause : Icons.play_arrow),
+              onPressed: current ? NowPlayingBuilder.toggle : () => _play(context),
             ),
             if (saved)
               IconButton(
@@ -374,6 +421,7 @@ class RecordingTile extends StatelessWidget {
                 : saved ? () => _remove(context) : () => _download(context),
             ),
           ]),
+          ),
         );
       },
     );

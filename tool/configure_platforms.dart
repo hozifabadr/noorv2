@@ -216,6 +216,12 @@ void _android() {
       throw StateError('Missing offline adhan assets for $id');
     }
   }
+  // Optional recorded voice for the salawat reminder.
+  final salawat = File('assets/audio/salawat.mp3');
+  if (salawat.existsSync()) {
+    salawat.copySync('${resources.path}/salawat.mp3');
+    rawNames.add('salawat');
+  }
   final drawable = Directory('android/app/src/main/res/drawable')
     ..createSync(recursive: true);
   File('${drawable.path}/ic_notification.xml').writeAsStringSync('''

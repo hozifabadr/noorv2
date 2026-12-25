@@ -1,6 +1,8 @@
 package com.sadaqa.noor.nativeadhan;
 
 import android.content.Context;
+import android.media.AudioManager;
+import android.os.Bundle;
 import android.util.Log;
 import com.ryanheise.audioservice.AudioServiceActivity;
 import io.flutter.embedding.engine.FlutterEngine;
@@ -9,6 +11,13 @@ import java.util.List;
 
 /** Retains audio_service's engine and adds the native prayer-alarm bridge. */
 public final class NoorActivity extends AudioServiceActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Volume buttons adjust adhan and recitation while the app is open.
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+    }
+
     @Override
     public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);

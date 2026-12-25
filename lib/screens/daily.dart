@@ -1055,11 +1055,23 @@ class _ReminderScreenState extends State<ReminderScreen> {
                 'على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.',
               ),
             const Divider(),
-            _switch('الصلاة على النبي ﷺ كل ساعة', 'reminderSalawat', prefs.salawat),
-            const ListTile(
-              title: Text('صوت التذكيرات'),
-              subtitle: Text('صوت النظام حتى إضافة تسجيل بشري موثوق'),
-            ),
+            _switch('التذكير بالصلاة على النبي ﷺ', 'reminderSalawat', prefs.salawat),
+            if (prefs.salawat)
+              ListTile(
+                title: const Text('التذكير كل'),
+                subtitle: Text('${prefs.salawatMinutes} دقيقة'),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: busy
+                    ? null
+                    : () async {
+                        final minutes = await showDialog<int>(
+                          context: context,
+                          builder: (_) => _IntervalDialog(prefs.salawatMinutes),
+                        );
+                        if (minutes == null || !mounted) return;
+                        await _run(() => prefs.setInt('salawatMinutes', minutes));
+                      },
+              ),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[
               _timeTile(
@@ -1143,6 +1155,60 @@ class _ReminderScreenState extends State<ReminderScreen> {
       ),
     );
   }
+}
+
+/// Picks the salawat reminder interval in minutes.
+class _IntervalDialog extends StatefulWidget {
+  const _IntervalDialog(this.initial);
+  final int initial;
+  @override
+  State<_IntervalDialog> createState() => _IntervalDialogState();
+}
+
+class _IntervalDialogState extends State<_IntervalDialog> {
+  late String text = '${widget.initial}';
+  String? error;
+
+  void _save() {
+    // Accept Arabic keyboard digits as well as Latin ones.
+    final digits = text.trim().split('').map((c) {
+      final i = '٠١٢٣٤٥٦٧٨٩'.indexOf(c);
+      final j = '۰۱۲۳۴۵۶۷۸۹'.indexOf(c);
+      return i >= 0 ? '$i' : j >= 0 ? '$j' : c;
+    }).join();
+    final value = int.tryParse(digits);
+    const min = PrayerPreferences.minSalawatMinutes;
+    const max = PrayerPreferences.maxSalawatMinutes;
+    if (value == null || value < min || value > max) {
+      setState(() => error = 'اكتب عددًا من $min إلى $max دقيقة');
+      return;
+    }
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('التذكير كل كام دقيقة؟'),
+    content: TextFormField(
+      initialValue: text,
+      autofocus: true,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(
+        suffixText: 'دقيقة',
+        helperText: 'أقل مدة 5 دقائق',
+        errorText: error,
+      ),
+      onChanged: (v) => text = v,
+      onFieldSubmitted: (_) => _save(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('إلغاء'),
+      ),
+      FilledButton(onPressed: _save, child: const Text('حفظ')),
+    ],
+  );
 }
 
 class QiblaScreen extends StatefulWidget {

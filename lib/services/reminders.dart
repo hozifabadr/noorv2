@@ -206,6 +206,14 @@ class Reminders extends ChangeNotifier {
   bool _registeredOnce = false;
   final Set<String> _createdChannels = {};
 
+  static const _salawatMp3 = 'assets/audio/salawat.mp3';
+  static const _salawatCaf = 'assets/audio/salawat.caf';
+
+  Future<bool> _hasAsset(String path) async {
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    return manifest.listAssets().contains(path);
+  }
+
   Future<void> init() async {
     tzdata.initializeTimeZones();
     if (!Platform.isAndroid && !Platform.isIOS) return;
@@ -217,6 +225,7 @@ class Reminders extends ChangeNotifier {
         final dir = Directory('${library.path}/Sounds');
         await dir.create(recursive: true);
         for (final name in [
+          if (await _hasAsset(_salawatCaf)) 'salawat.caf',
           'madinah_fajr_alert.caf',
           ...AdhanVoice.installedVoices.map((v) => v.caf),
         ]) {
@@ -486,16 +495,40 @@ class Reminders extends ChangeNotifier {
       const salawatId = 729001;
       final existing = await _plugin.pendingNotificationRequests();
       if (pref.enabled && pref.salawat && notificationsAllowed) {
-        if (!existing.any((r) => r.id == salawatId)) {
-          await _plugin.periodicallyShow(
+        // The recording is optional: without it the system sound is used.
+        final voice = await _hasAsset(
+          Platform.isIOS ? _salawatCaf : _salawatMp3,
+        );
+        // A new payload and channel replace the reminder scheduled by older
+        // versions; Android cannot change the sound of an existing channel.
+        final minutes = pref.salawatMinutes;
+        final marker =
+            '${voice ? 'salawat_voice_v1' : 'salawat_default_v1'}_${minutes}_$exact';
+        if (!existing.any((r) => r.id == salawatId && r.payload == marker)) {
+          await _plugin.cancel(salawatId);
+          await _plugin.periodicallyShowWithDuration(
             salawatId, 'الصلاة على النبي ﷺ', 'صلِّ على محمد ﷺ',
-            RepeatInterval.hourly,
-            const NotificationDetails(
-              android: AndroidNotificationDetails('noor_salawat_v1', 'الصلاة على النبي',
-                importance: Importance.high, playSound: true),
-              iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+            Duration(minutes: minutes),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                voice ? 'noor_salawat_voice_v1' : 'noor_salawat_v1',
+                voice ? 'الصلاة على النبي (بالصوت)' : 'الصلاة على النبي',
+                importance: Importance.high,
+                playSound: true,
+                sound: voice
+                    ? const RawResourceAndroidNotificationSound('salawat')
+                    : null,
+              ),
+              iOS: DarwinNotificationDetails(
+                presentAlert: true,
+                presentSound: true,
+                sound: voice ? 'salawat.caf' : null,
+              ),
             ),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            androidScheduleMode: exact
+                ? AndroidScheduleMode.exactAllowWhileIdle
+                : AndroidScheduleMode.inexactAllowWhileIdle,
+            payload: marker,
           );
         }
       } else {

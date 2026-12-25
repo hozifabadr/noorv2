@@ -192,17 +192,27 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                 onReorder: (oldIndex, newIndex) => store.reorder(current.id, oldIndex, newIndex),
                 itemBuilder: (context, index) {
                   final entry = current.entries[index];
-                  return ListTile(
+                  return NowPlayingBuilder(
                     key: ValueKey('${entry.uri}_$index'),
-                    leading: CircleAvatar(child: Text('${index + 1}')),
+                    id: entry.uri,
+                    builder: (context, isCurrent, playing, loading) => ListTile(
+                    selected: isCurrent,
+                    leading: CircleAvatar(child: isCurrent
+                      ? Icon(playing ? Icons.pause : Icons.play_arrow)
+                      : Text('${index + 1}')),
                     title: Text(entry.title),
                     subtitle: Text(entry.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: () async {
+                      if (isCurrent) {
+                        NowPlayingBuilder.toggle();
+                        return;
+                      }
                       try { await QuranAudio.playPlaylist(current.entries.skip(index).toList()); }
                       catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', '')))); }
                     },
                     trailing: IconButton(tooltip: 'إزالة من القائمة', icon: const Icon(Icons.remove_circle_outline),
                       onPressed: () => store.remove(current.id, entry.uri)),
+                    ),
                   );
                 },
               )),

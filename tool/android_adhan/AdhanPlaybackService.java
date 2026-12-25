@@ -26,7 +26,13 @@ public final class AdhanPlaybackService extends Service {
     private static final String CHANNEL = "noor_adhan_playback_v1";
     private static final String FALLBACK_CHANNEL = "noor_adhan_fallback_v1";
     private static final int NOTIFICATION_ID = 729100;
+    // Full adhan uses the media stream so the phone's volume buttons change it.
     private static final AudioAttributes ATTRIBUTES = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
+    // The notification-only fallback keeps the alarm stream.
+    private static final AudioAttributes FALLBACK_ATTRIBUTES = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
@@ -122,7 +128,7 @@ public final class AdhanPlaybackService extends Service {
         String channel = FALLBACK_CHANNEL + "_" + request.getStringExtra("raw");
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel n = new NotificationChannel(channel, "تنبيه الصلاة الاحتياطي", NotificationManager.IMPORTANCE_HIGH);
-            n.setSound(sound, ATTRIBUTES);
+            n.setSound(sound, FALLBACK_ATTRIBUTES);
             manager(c).createNotificationChannel(n);
         }
         Notification.Builder b = builder(c, channel).setSmallIcon(icon(c))
@@ -130,7 +136,7 @@ public final class AdhanPlaybackService extends Service {
                 .setContentText("تعذر تشغيل المشغل الكامل؛ هذا تنبيه الصلاة الاحتياطي")
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setPriority(Notification.PRIORITY_HIGH)
-                .setAutoCancel(true).setSound(sound, ATTRIBUTES);
+                .setAutoCancel(true).setSound(sound, FALLBACK_ATTRIBUTES);
         try { manager(c).notify(request.getIntExtra("id", NOTIFICATION_ID), b.build()); }
         catch (RuntimeException e) { Log.w("NoorAdhan", "Fallback notification", e); }
     }
@@ -228,7 +234,7 @@ public final class AdhanPlaybackService extends Service {
                     .setOnAudioFocusChangeListener(focusChange).build();
             result = audio.requestAudioFocus(focusRequest);
         } else {
-            result = audio.requestAudioFocus(focusChange, AudioManager.STREAM_ALARM,
+            result = audio.requestAudioFocus(focusChange, AudioManager.STREAM_MUSIC,
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
         }
         hasFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;

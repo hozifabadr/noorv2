@@ -173,6 +173,11 @@ class PrayerPreferences extends ChangeNotifier {
   }
   bool get adhan => _prefs.getBool('reminderAdhan') ?? true;
   bool get salawat => _prefs.getBool('reminderSalawat') ?? false;
+  static const minSalawatMinutes = 5;
+  static const maxSalawatMinutes = 24 * 60;
+  int get salawatMinutes => (_prefs.getInt('salawatMinutes') ?? 60)
+      .clamp(minSalawatMinutes, maxSalawatMinutes)
+      .toInt();
   bool get adhkar => _prefs.getBool('reminderAdhkar') ?? true;
   bool get monThu => _prefs.getBool('reminderMonThu') ?? true;
   bool get whiteDays => _prefs.getBool('reminderWhiteDays') ?? true;
