@@ -37,6 +37,7 @@ public final class AdhanPlaybackService extends Service {
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
     private static int activeId = -1;
+    private static boolean activeDhikr;
     private MediaPlayer player;
     private AudioManager audio;
     private AudioFocusRequest focusRequest;
@@ -46,6 +47,29 @@ public final class AdhanPlaybackService extends Service {
     private boolean foreground;
 
     static boolean isActive() { return activeId >= 0; }
+    static boolean isAdhanActive() { return activeId >= 0 && !activeDhikr; }
+
+    /** Adhkar recordings share this player with the adhan. */
+    static boolean isDhikr(Intent request) {
+        String raw = request.getStringExtra("raw");
+        return raw != null && raw.startsWith("dhikr_");
+    }
+
+    /** A silent notification that stays after the recording has finished. */
+    static void showReminder(Context c, Intent request) {
+        if (!notificationsAllowed(c)) return;
+        Notification.Builder b = builder(c, CHANNEL).setSmallIcon(icon(c))
+                .setContentTitle(request.getStringExtra("title"))
+                .setContentText(request.getStringExtra("body"))
+                .setAutoCancel(true).setSound(null);
+        Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (launch != null) {
+            b.setContentIntent(PendingIntent.getActivity(c, 729101, launch,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
+        try { manager(c).notify(request.getIntExtra("id", NOTIFICATION_ID), b.build()); }
+        catch (RuntimeException e) { Log.w("NoorAdhan", "Reminder notification", e); }
+    }
 
     static void stopCurrent(Context context, int id) {
         if (id >= 0 && id == activeId) {
@@ -65,11 +89,11 @@ public final class AdhanPlaybackService extends Service {
     private static void createChannel(Context c) {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(CHANNEL,
-                    "الأذان الكامل وإيقافه", NotificationManager.IMPORTANCE_HIGH);
+                    "الأذان والأذكار بزر إيقاف", NotificationManager.IMPORTANCE_HIGH);
             // The MP3 is played by MediaPlayer, not the notification ringtone.
             channel.setSound(null, null);
             channel.enableVibration(false);
-            channel.setDescription("إشعار ثابت أثناء الأذان مع زر إيقاف الصوت");
+            channel.setDescription("إشعار ثابت أثناء الأذان أو الأذكار مع زر إيقاف الصوت");
             manager(c).createNotificationChannel(channel);
         }
     }
@@ -95,11 +119,14 @@ public final class AdhanPlaybackService extends Service {
                 .setAction(AdhanStopReceiver.STOP).putExtra("id", id);
         PendingIntent stopPI = PendingIntent.getBroadcast(this, id, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean dhikr = isDhikr(request);
         Notification.Builder b = builder(this, CHANNEL)
                 .setSmallIcon(icon(this))
                 .setContentTitle(request.getStringExtra("title"))
-                .setContentText("الأذان يعمل الآن • اضغط إيقاف الأذان لإيقافه")
-                .setStyle(new Notification.BigTextStyle().bigText("الأذان يعمل الآن. لإيقاف الصوت اضغط الزر الموجود بالأسفل."))
+                .setContentText(dhikr ? request.getStringExtra("body")
+                        : "الأذان يعمل الآن • اضغط إيقاف الأذان لإيقافه")
+                .setStyle(new Notification.BigTextStyle().bigText(dhikr ? request.getStringExtra("body")
+                        : "الأذان يعمل الآن. لإيقاف الصوت اضغط الزر الموجود بالأسفل."))
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
@@ -108,7 +135,7 @@ public final class AdhanPlaybackService extends Service {
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setSound(null)
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,
-                        "إيقاف الأذان", stopPI).build());
+                        dhikr ? "إيقاف الصوت" : "إيقاف الأذان", stopPI).build());
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launch != null) {
             b.setContentIntent(PendingIntent.getActivity(this, 729101, launch,
@@ -127,13 +154,14 @@ public final class AdhanPlaybackService extends Service {
         // Separate channel per recording; notification channel sounds are immutable.
         String channel = FALLBACK_CHANNEL + "_" + request.getStringExtra("raw");
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel n = new NotificationChannel(channel, "تنبيه الصلاة الاحتياطي", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel n = new NotificationChannel(channel, isDhikr(request) ? "تنبيه الأذكار الاحتياطي" : "تنبيه الصلاة الاحتياطي", NotificationManager.IMPORTANCE_HIGH);
             n.setSound(sound, FALLBACK_ATTRIBUTES);
             manager(c).createNotificationChannel(n);
         }
         Notification.Builder b = builder(c, channel).setSmallIcon(icon(c))
                 .setContentTitle(request.getStringExtra("title"))
-                .setContentText("تعذر تشغيل المشغل الكامل؛ هذا تنبيه الصلاة الاحتياطي")
+                .setContentText(isDhikr(request) ? request.getStringExtra("body")
+                        : "تعذر تشغيل المشغل الكامل؛ هذا تنبيه الصلاة الاحتياطي")
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setAutoCancel(true).setSound(sound, FALLBACK_ATTRIBUTES);
@@ -151,6 +179,7 @@ public final class AdhanPlaybackService extends Service {
         }
         releasePlayer();
         activeId = request.getIntExtra("id", -1);
+        activeDhikr = isDhikr(request);
         createChannel(this);
         try {
             Notification note = notification(request);
@@ -185,7 +214,11 @@ public final class AdhanPlaybackService extends Service {
                 prepared = true;
                 if (hasFocus) mp.start();
             });
-            current.setOnCompletionListener(mp -> { if (player == mp) stopSelf(); });
+            current.setOnCompletionListener(mp -> {
+                if (player != mp) return;
+                if (isDhikr(request)) showReminder(this, request);
+                stopSelf();
+            });
             current.setOnErrorListener((mp, what, extra) -> {
                 if (player == mp) {
                     Log.e("NoorAdhan", "Player error " + what + "/" + extra);

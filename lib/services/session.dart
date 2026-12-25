@@ -47,7 +47,7 @@ class PlaybackSession extends ChangeNotifier {
 
   static const _queueKey = 'resumeQueue';
   static const _positionKey = 'resumePosition';
-  static const _maxSaved = 600;
+  static const _maxSaved = 6236;
   static const _stallSeconds = 40;
   static const _giveUpAfter = Duration(minutes: 30);
 

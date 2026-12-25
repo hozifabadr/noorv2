@@ -12,6 +12,7 @@ import 'reminders.dart';
 import 'downloads.dart';
 import 'ayah_reciters.dart';
 import '../data/repository.dart';
+import '../data/mushaf.dart';
 import 'playlists.dart';
 import 'session.dart';
 
@@ -203,6 +204,57 @@ class QuranAudio {
     await handler.play();
   }
 
+  /// Every ayah from the start of juz [from] to the end of juz [to].
+  static List<(Surah, int)> juzAyat(
+      MushafIndex index, List<Surah> quran, int from, int to) {
+    if (from < 1 || to < from || to > 30) {
+      throw ArgumentError('Invalid juz range: $from-$to');
+    }
+    int key(int surah, int ayah) => surah * 1000 + ayah;
+    final start = key(index.juz[from - 1].$1, index.juz[from - 1].$2);
+    // The next juz starts where this range ends.
+    final end =
+        to == 30 ? key(115, 1) : key(index.juz[to].$1, index.juz[to].$2);
+    return [
+      for (final surah in quran)
+        for (var ayah = 1; ayah <= surah.verses.length; ayah++)
+          if (key(surah.id, ayah) >= start && key(surah.id, ayah) < end)
+            (surah, ayah),
+    ];
+  }
+
+  /// Plays whole ajza ayah by ayah, so they start and stop on their borders.
+  static Future<void> playJuz(AyahReciter reciter, int from, int to) async {
+    final ayat =
+        juzAyat(await MushafIndex.data, await Repository.quran, from, to);
+    await Reminders.instance.requestMediaPermissionOnce();
+    final downloads = QuranDownloads.instance;
+    await downloads.init();
+    final album = from == to ? 'الجزء $from' : 'الأجزاء $from–$to';
+    final sources = <AudioSource>[];
+    for (final (surah, ayah) in ayat) {
+      final uri = reciter.urlFor(surah.id, ayah);
+      final item = MediaItem(
+        id: uri.toString(),
+        title: 'سورة ${surah.name} · الآية $ayah',
+        album: album,
+        artist: '${reciter.label} · $album',
+        artUri: _artwork,
+        extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
+      );
+      final local = downloads.localFile(uri);
+      sources.add(local == null
+          ? AudioSource.uri(uri, tag: item)
+          : AudioSource.file(local.path, tag: item));
+    }
+    await player.setSpeed(1.0);
+    await player.setLoopMode(LoopMode.off);
+    await player.setShuffleModeEnabled(false);
+    await player.setAudioSources(sources, initialIndex: 0);
+    // play() completes only when playback ends.
+    handler.play();
+  }
+
   /// Play a user playlist using only files already saved on this device.
   static Future<void> playPlaylist(List<PlaylistEntry> entries) async {
     final downloads = QuranDownloads.instance;
@@ -298,7 +350,7 @@ class NoorAudioHandler extends BaseAudioHandler {
         .map((s) => s.tag)
         .whereType<MediaItem>()
         .toList();
-    queue.add(items);
+    queue.add(items.length > _maxQueue ? const <MediaItem>[] : items);
     final tag = state.currentSource?.tag;
     final duration = player.duration;
     if (tag is MediaItem) {
@@ -308,6 +360,8 @@ class NoorAudioHandler extends BaseAudioHandler {
     }
     _publish();
   }
+
+  static const _maxQueue = 300;
 
   void refreshState() => _publish();
 
@@ -354,7 +408,9 @@ class NoorAudioHandler extends BaseAudioHandler {
         updatePosition: player.position,
         bufferedPosition: player.bufferedPosition,
         speed: player.speed,
-        queueIndex: player.currentIndex,
+        queueIndex: player.sequence.length > _maxQueue
+            ? null
+            : player.currentIndex,
       ),
     );
   }

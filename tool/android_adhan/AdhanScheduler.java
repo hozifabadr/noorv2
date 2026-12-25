@@ -65,7 +65,7 @@ final class AdhanScheduler {
             throw new IllegalArgumentException("Invalid prayer alarm ID");
         }
         String raw = (String)map.get("raw");
-        if (raw == null || !raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary)_adhan)")
+        if (raw == null || !raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary)_adhan|dhikr_[12])")
                 || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0) {
             throw new IllegalArgumentException("Missing adhan recording");
         }

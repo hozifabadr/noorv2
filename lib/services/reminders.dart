@@ -38,7 +38,7 @@ class PlannedReminder {
     'at': at.millisecondsSinceEpoch,
     'title': title,
     'body': body,
-    'raw': voice!.rawName,
+    'raw': voice?.rawName ?? sound!,
     'payload': payload(true),
   };
 
@@ -590,7 +590,9 @@ class Reminders extends ChangeNotifier {
       // On Android, migrate exact voice alarms to the native player. Keep
       // ordinary reminders and all iOS alarms on the existing plugin.
       final nativePlan = Platform.isAndroid && exact && _nativeAvailable
-          ? plan.where((r) => r.prayer && r.voice != null).toList()
+          ? plan
+              .where((r) => r.sound != null || (r.prayer && r.voice != null))
+              .toList()
           : <PlannedReminder>[];
       final nativeRegistered = Platform.isAndroid && _nativeAvailable
           ? await _syncNative(nativePlan, force: mustRegister)
@@ -660,7 +662,7 @@ class Reminders extends ChangeNotifier {
           (!exact ||
               !_nativeAvailable ||
               nativePlan.any(
-                (r) => nativeRegistered[r.id] != r.payload(true),
+                (r) => r.prayer && nativeRegistered[r.id] != r.payload(true),
               ))) {
         error = 'بعض الأذان يعمل بالتنبيه العادي؛ فعّل المنبهات الدقيقة وجدّد الجدولة لتشغيل الأذان الكامل وزر الإيقاف.';
       } else {

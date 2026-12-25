@@ -151,5 +151,9 @@ void main() {
     expect(args['at'], date.millisecondsSinceEpoch);
     expect(args['raw'], 'madinah_adhan');
     expect(args['payload'], item.payload(true));
+
+    final dhikr = PlannedReminder(720005, 'أذكار الصباح', 'ورد الصباح', date,
+        sound: 'dhikr_1');
+    expect(dhikr.nativeArgs()['raw'], 'dhikr_1');
   });
 }

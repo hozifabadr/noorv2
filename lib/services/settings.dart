@@ -71,6 +71,11 @@ class Settings {
     return value != null && value >= 1 && value <= 604 ? value : null;
   }
 
+  static bool get digitalMushaf => _prefs.getBool('digitalMushaf') ?? false;
+  static Future<void> setDigitalMushaf(bool digital) async {
+    await _prefs.setBool('digitalMushaf', digital);
+  }
+
   static int? get lastMushafPage => _validPage('mushafPage');
   static int? get mushafBookmark => _validPage('mushafBookmark');
 

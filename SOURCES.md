@@ -169,3 +169,11 @@
   https://developer.android.com/develop/background-work/services/fgs/service-types
   وقيود بدء الخدمة
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start .
+
+
+## صفحات المصحف الملوّن بأحكام التجويد
+
+- خطوط KFGQPC V4 Tajweed من مجمع الملك فهد لطباعة المصحف الشريف (عبر Quranic Universal Library).
+- الصور من SakinaDevGroup: https://github.com/SakinaDevGroup/mushaf-tajweed-cdn
+  (commit 3980ea94c03db158c3f18c80ecbc08e64f699abf). تُحمّل عند أول استخدام.
+- راجع شروط استخدام المجمع وQUL قبل النشر العام.

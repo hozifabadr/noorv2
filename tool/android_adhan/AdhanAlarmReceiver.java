@@ -18,6 +18,11 @@ public final class AdhanAlarmReceiver extends BroadcastReceiver {
                 .putExtra("raw", alarm.optString("raw"))
                 .putExtra("title", alarm.optString("title"))
                 .putExtra("body", alarm.optString("body"));
+        // A dhikr reminder never interrupts the adhan; show it without sound.
+        if (AdhanPlaybackService.isDhikr(playback) && AdhanPlaybackService.isAdhanActive()) {
+            AdhanPlaybackService.showReminder(context, playback);
+            return;
+        }
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(playback);
             else context.startService(playback);

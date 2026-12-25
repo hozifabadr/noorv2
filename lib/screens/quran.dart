@@ -1,59 +1,139 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'dart:io';
 
 import '../data/mushaf.dart';
 import '../data/repository.dart';
 import '../services/audio.dart' show normalizeArabic;
 import '../services/settings.dart';
 import '../services/daily_store.dart';
+import '../services/mushaf_images.dart';
 import 'tafsir.dart';
 import 'common.dart';
 import 'appearance.dart';
 import 'ayah_actions.dart';
 import 'listen.dart' show MiniPlayer;
 
-class QuranScreen extends StatefulWidget {
+enum MushafMode { read, memorize }
+
+/// The Mushaf tab: choose between reading and memorising.
+class QuranScreen extends StatelessWidget {
   const QuranScreen({super.key});
 
+  void _start(BuildContext context, MushafIndex index, MushafMode mode) {
+    final old = Settings.lastRead;
+    final page = Settings.lastMushafPage ??
+        (old == null ? 1 : index.pageFor(old.$1, old.$2));
+    open(context, MushafReader(index: index, initialPage: page, mode: mode));
+  }
+
   @override
-  State<QuranScreen> createState() => _QuranScreenState();
+  Widget build(BuildContext context) {
+    Widget option(IconData icon, String title, String subtitle,
+            VoidCallback onTap) =>
+        Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(children: [
+                Icon(icon, size: 48,
+                    color: Theme.of(context).colorScheme.primary),
+                const SizedBox(height: 10),
+                Text(title, style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 4),
+                Text(subtitle, textAlign: TextAlign.center),
+              ]),
+            ),
+          ),
+        );
+    return Scaffold(
+      appBar: AppBar(title: const Text('المصحف')),
+      body: Loader<MushafIndex>(
+        future: MushafIndex.data,
+        builder: (index) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            option(Icons.auto_stories_outlined, 'قراءة',
+                'مصحف المدينة الملوّن بأحكام التجويد أو النص الرقمي',
+                () => _start(context, index, MushafMode.read)),
+            const SizedBox(height: 12),
+            option(Icons.psychology_outlined, 'حفظ',
+                'كرّر الآيات بالصوت وأخفِ السطور لتسمّع لنفسك',
+                () => _start(context, index, MushafMode.memorize)),
+            const SizedBox(height: 12),
+            const _DownloadMushafTile(),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _QuranScreenState extends State<QuranScreen> {
+class _DownloadMushafTile extends StatelessWidget {
+  const _DownloadMushafTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final images = MushafImages.instance;
+    return AnimatedBuilder(
+      animation: images,
+      builder: (context, _) => Card(
+        child: ListTile(
+          leading: Icon(images.downloadingAll
+              ? Icons.stop_circle_outlined
+              : Icons.download_for_offline_outlined),
+          title: Text(images.downloadingAll
+              ? 'جارٍ التحميل ${images.downloaded} / 604'
+              : images.downloaded == MushafImages.pageCount
+                  ? 'المصحف محفوظ على الهاتف'
+                  : 'تحميل المصحف كاملًا'),
+          subtitle: images.downloadingAll
+              ? LinearProgressIndicator(
+                  value: images.downloaded / MushafImages.pageCount)
+              : const Text('حوالي ١٢٠ ميجا • للقراءة بدون إنترنت'),
+          onTap: () async {
+            if (images.downloadingAll) {
+              images.stop();
+              return;
+            }
+            try {
+              await images.downloadAll(
+                  dark: Theme.of(context).brightness == Brightness.dark &&
+                      Settings.nightMushaf.value);
+            } catch (_) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text(
+                    'توقف التحميل. تحقق من الإنترنت ثم اضغط للمتابعة.')),
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Surah and juz index. Returns the chosen page to the reader.
+class QuranIndexScreen extends StatefulWidget {
+  const QuranIndexScreen({super.key});
+
+  @override
+  State<QuranIndexScreen> createState() => _QuranIndexScreenState();
+}
+
+class _QuranIndexScreenState extends State<QuranIndexScreen> {
   String _query = '';
   bool _showJuz = false;
 
-  @override
-  void initState() {
-    super.initState();
-    Settings.lastPage.addListener(_lastPageChanged);
-  }
-
-  void _lastPageChanged() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    Settings.lastPage.removeListener(_lastPageChanged);
-    super.dispose();
-  }
-
-  Future<void> _openPage(MushafIndex index, int page) async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MushafReader(index: index, initialPage: page),
-      ),
-    );
-    if (mounted) setState(() {});
-  }
+  void _openPage(MushafIndex index, int page) => Navigator.pop(context, page);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('مصحف المدينة النبوية'),
+        title: const Text('الفهرس'),
         actions: [
           const AyahReciterButton(),
           IconButton(
@@ -73,10 +153,6 @@ class _QuranScreenState extends State<QuranScreen> {
         builder: (index) => Loader<List<Surah>>(
           future: Repository.quran,
           builder: (quran) {
-            final old = Settings.lastRead;
-            final last =
-                Settings.lastMushafPage ??
-                (old == null ? null : index.pageFor(old.$1, old.$2));
             final list = quran
                 .where(
                   (s) =>
@@ -85,26 +161,6 @@ class _QuranScreenState extends State<QuranScreen> {
                 .toList();
             return Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Card(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.all(16),
-                      leading: const Icon(
-                        Icons.auto_stories_outlined,
-                        size: 34,
-                      ),
-                      title: const Text('رواية حفص عن عاصم'),
-                      subtitle: Text(
-                        last == null
-                            ? '٦٠٤ صفحة • قراءة بدون إنترنت'
-                            : 'متابعة القراءة من صفحة ${arabicNumber(last)}',
-                      ),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                      onTap: () => _openPage(index, last ?? 1),
-                    ),
-                  ),
-                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -197,10 +253,12 @@ class MushafReader extends StatefulWidget {
     super.key,
     required this.index,
     required this.initialPage,
+    this.mode = MushafMode.read,
   });
 
   final MushafIndex index;
   final int initialPage;
+  final MushafMode mode;
 
   @override
   State<MushafReader> createState() => _MushafReaderState();
@@ -211,6 +269,12 @@ class _MushafReaderState extends State<MushafReader> {
   late final PageController _controller = PageController(
     initialPage: _page - 1,
   );
+  late bool _digital = Settings.digitalMushaf;
+  bool _bars = true;
+  bool _hide = false;
+  double? _slide;
+
+  bool get _memorize => widget.mode == MushafMode.memorize;
 
   @override
   void initState() {
@@ -227,6 +291,14 @@ class _MushafReaderState extends State<MushafReader> {
   void _go(int page) {
     if (page < 1 || page > MushafIndex.pageCount) return;
     _controller.jumpToPage(page - 1);
+  }
+
+  Future<void> _openIndex() async {
+    final page = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(builder: (_) => const QuranIndexScreen()),
+    );
+    if (mounted && page != null) _go(page);
   }
 
   Future<void> _choosePage() async {
@@ -273,131 +345,362 @@ class _MushafReaderState extends State<MushafReader> {
     if (mounted && selected != null) _go(selected);
   }
 
+  /// Page images have no tappable words, so the ayat are offered as a list.
+  Future<void> _chooseAyah({required bool listen}) async {
+    final quran = await Repository.quran;
+    if (!mounted) return;
+    final ayat = [
+      for (final section in widget.index.sectionsForPage(quran, _page))
+        for (var a = section.first; a <= section.last; a++) (section.surah, a),
+    ];
+    final picked = await showModalBottomSheet<(Surah, int)>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => ListView(children: [
+        ListTile(title: Text(listen ? 'ابدأ من أي آية؟' : 'آيات الصفحة')),
+        for (final item in ayat)
+          ListTile(
+            title: Text(
+                'سورة ${item.$1.name} · الآية ${arabicNumber(item.$2)}'),
+            subtitle: Text(item.$1.verses[item.$2 - 1],
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontFamily: 'AmiriQuran')),
+            onTap: () => Navigator.pop(context, item),
+          ),
+      ]),
+    );
+    if (picked == null || !mounted) return;
+    if (listen) {
+      await listenToAyah(context, picked.$1, picked.$2);
+      return;
+    }
+    final action = await showAyahActions(context, picked.$1, picked.$2);
+    if (!mounted) return;
+    if (action == AyahAction.tafsir) {
+      await showVerseTafsir(context, picked.$1, picked.$2);
+    } else if (action == AyahAction.listen) {
+      await listenToAyah(context, picked.$1, picked.$2);
+    }
+  }
+
+  Future<void> _saveBookmark() async {
+    await Settings.saveMushafBookmark(_page);
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تم حفظ العلامة')));
+  }
+
+  Widget _button(IconData icon, String label, VoidCallback? action) =>
+      IconButton(tooltip: label, icon: Icon(icon), onPressed: action);
+
+  Widget _topBar() => _ReaderBar(children: [
+        _button(Icons.arrow_back, 'رجوع', () => Navigator.pop(context)),
+        _button(Icons.bookmark_add_outlined, 'حفظ علامة القراءة',
+            _saveBookmark),
+        _button(
+          _digital ? Icons.image_outlined : Icons.text_fields,
+          _digital ? 'صفحة المصحف الملوّنة' : 'النص الرقمي',
+          () {
+            setState(() => _digital = !_digital);
+            Settings.setDigitalMushaf(_digital);
+          },
+        ),
+        if (_digital)
+          const FontSizeButton()
+        else
+          _button(Icons.palette_outlined, 'دليل ألوان التجويد',
+              () => showTajweedLegend(context)),
+        _button(Icons.dark_mode_outlined, 'المظهر والوضع الليلي',
+            () => showAppearanceSheet(context)),
+        _button(Icons.list_alt, 'الفهرس', _openIndex),
+      ]);
+
+  Widget _bottomBar() => _ReaderBar(children: [
+        _button(Icons.search, 'البحث في الآيات',
+            () => open(context, const VerseSearchScreen())),
+        _button(Icons.menu_book_outlined, 'تفسير آيات الصفحة',
+            () => open(context,
+                TafsirPageScreen(index: widget.index, page: _page))),
+        _button(Icons.format_list_numbered_rtl, 'آيات الصفحة',
+            () => _chooseAyah(listen: false)),
+        _button(Icons.play_arrow, 'سماع وتكرار',
+            () => _chooseAyah(listen: true)),
+        _button(
+          Icons.bookmarks_outlined,
+          'الذهاب للعلامة المحفوظة',
+          Settings.mushafBookmark == null
+              ? null
+              : () => _go(Settings.mushafBookmark!),
+        ),
+        _button(Icons.check_circle_outline, 'احتسب هذه الصفحة في وردي',
+            () async {
+          await DailyStore.instance.markPage(_page);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('تم احتساب الصفحة في الورد')));
+        }),
+        const AyahReciterButton(),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text('صفحة ${arabicNumber(_page)}'),
-        actions: [
-          const FontSizeButton(),
-          IconButton(
-            tooltip: 'تفسير آيات الصفحة',
-            icon: const Icon(Icons.menu_book_outlined),
-            onPressed: () => open(
-              context,
-              TafsirPageScreen(index: widget.index, page: _page),
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'خيارات المصحف',
-            onSelected: (value) async {
-              if (value == 'ayahReciter') {
-                await chooseFavoriteAyahReciter(context);
-              } else if (value == 'appearance') {
-                await showAppearanceSheet(context);
-              } else if (value == 'page') {
-                await _choosePage();
-              } else if (value == 'bookmark') {
-                if (Settings.mushafBookmark != null) {
-                  _go(Settings.mushafBookmark!);
-                }
-              } else if (value == 'save') {
-                await Settings.saveMushafBookmark(_page);
-                if (!context.mounted) return;
-                setState(() {});
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('تم حفظ العلامة')));
-              }
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: 'ayahReciter',
-                child: Text('القارئ المفضل للآيات'),
-              ),
-              const PopupMenuItem(
-                value: 'appearance',
-                child: Text('المظهر والوضع الليلي'),
-              ),
-              const PopupMenuItem(
-                value: 'page',
-                child: Text('انتقال إلى صفحة'),
-              ),
-              const PopupMenuItem(
-                value: 'save',
-                child: Text('حفظ علامة القراءة'),
-              ),
-              PopupMenuItem(
-                value: 'bookmark',
-                enabled: Settings.mushafBookmark != null,
-                child: const Text('الذهاب للعلامة المحفوظة'),
-              ),
-            ],
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
+      body: SafeArea(
+        child: Column(children: [
+          if (_bars) _topBar(),
           Expanded(
-            child: PageView.builder(
-              controller: _controller,
-              // Directionality موروثة من لغة التطبيق العربية: الصفحات من اليمين لليسار.
-              itemCount: MushafIndex.pageCount,
-              onPageChanged: (i) {
-                if (i + 1 == _page + 1) DailyStore.instance.markPage(_page);
-                setState(() => _page = i + 1);
-                Settings.saveMushafPage(i + 1);
-              },
-              itemBuilder: (context, i) => DigitalMushafPage(
-                index: widget.index,
-                key: ValueKey(i),
-                page: i + 1,
-              ),
+            child: GestureDetector(
+              // A tap on the page shows or hides the toolbars.
+              onTap: () => setState(() => _bars = !_bars),
+              child: Stack(children: [
+                PageView.builder(
+                  controller: _controller,
+                  // الاتجاه موروث من لغة التطبيق: الصفحات من اليمين لليسار.
+                  itemCount: MushafIndex.pageCount,
+                  onPageChanged: (i) {
+                    if (i + 1 == _page + 1) DailyStore.instance.markPage(_page);
+                    setState(() => _page = i + 1);
+                    Settings.saveMushafPage(i + 1);
+                  },
+                  itemBuilder: (context, i) => _digital
+                      ? DigitalMushafPage(
+                          index: widget.index, key: ValueKey(i), page: i + 1)
+                      : TajweedMushafPage(
+                          index: widget.index, key: ValueKey(i), page: i + 1),
+                ),
+                if (_hide)
+                  _Curtain(key: ValueKey('curtain-$_page-$_digital')),
+              ]),
             ),
           ),
-          const MiniPlayer(),
-          SafeArea(
-            top: false,
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'الصفحة السابقة',
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: _page > 1 ? () => _go(_page - 1) : null,
-                ),
-                IconButton(
-                  tooltip: 'احتسب هذه الصفحة في وردي',
-                  icon: const Icon(Icons.check_circle_outline),
-                  onPressed: () async {
-                    await DailyStore.instance.markPage(_page);
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('تم احتساب الصفحة في الورد'),
-                      ),
-                    );
+          if (_bars) const MiniPlayer(),
+          if (_memorize)
+            _ReaderBar(children: [
+              TextButton.icon(
+                onPressed: () => _chooseAyah(listen: true),
+                icon: const Icon(Icons.repeat),
+                label: const Text('كرّر واسمع'),
+              ),
+              TextButton.icon(
+                onPressed: () => setState(() => _hide = !_hide),
+                icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
+                label: Text(_hide ? 'إظهار الصفحة' : 'إخفاء للتسميع'),
+              ),
+            ]),
+          if (_bars) ...[
+            Row(children: [
+              Expanded(
+                child: Slider(
+                  value: _slide ?? _page.toDouble(),
+                  min: 1,
+                  max: MushafIndex.pageCount.toDouble(),
+                  onChanged: (v) => setState(() => _slide = v),
+                  onChangeEnd: (v) {
+                    setState(() => _slide = null);
+                    _go(v.round());
                   },
                 ),
-                Expanded(
-                  child: TextButton(
-                    onPressed: _choosePage,
-                    child: Text('${arabicNumber(_page)} / ٦٠٤'),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'الصفحة التالية',
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: _page < MushafIndex.pageCount
-                      ? () => _go(_page + 1)
-                      : null,
-                ),
-              ],
-            ),
-          ),
-        ],
+              ),
+              TextButton(
+                onPressed: _choosePage,
+                child: Text(
+                    '${arabicNumber((_slide ?? _page.toDouble()).round())} / ٦٠٤'),
+              ),
+            ]),
+            _bottomBar(),
+          ],
+        ]),
       ),
     );
   }
+}
+
+/// What each colour of the tajweed pages means: day shade, night shade, rule.
+const _tajweedColors = <(Color, Color, String, String)>[
+  (Color(0xFFB7001F), Color(0xFFD90101), 'مد لازم', 'يُمدّ ٦ حركات، مثل: ٱلضَّآلِّينَ'),
+  (Color(0xFFF40000), Color(0xFFFF5E8E), 'مد متصل أو منفصل', 'يُمدّ ٤ أو ٥ حركات، مثل: شَآءَ'),
+  (Color(0xFFFF7B00), Color(0xFFFF8E3B), 'مد عارض للسكون ونحوه', '٢ أو ٤ أو ٦ حركات عند الوقف، مثل: ٱلْعَٰلَمِينَ'),
+  (Color(0xFFC2A255), Color(0xFFAA8A1C), 'مد طبيعي', 'يُمدّ حركتين'),
+  (Color(0xFF09B000), Color(0xFF26B55D), 'غنّة (ومنها الإخفاء)', 'صوت من الأنف مقدار حركتين، مثل: مِن نِّعْمَةٍ'),
+  (Color(0xFF2FADFF), Color(0xFF00DEFF), 'قلقلة', 'حروف «قطب جد» الساكنة، مثل: أَحَدْ'),
+  (Color(0xFF3F48E6), Color(0xFF3C84D5), 'تفخيم', 'الراء المفخمة وحروف الاستعلاء، مثل: خَٰلِدِينَ'),
+  (Color(0xFFADADAD), Color(0xFF999999), 'حرف لا يُنطق', 'ساكت أو مدغم، مثل همزة الوصل أثناء الوصل'),
+];
+
+Future<void> showTajweedLegend(BuildContext context) {
+  final night = Settings.nightMushaf.value &&
+      Theme.of(context).brightness == Brightness.dark;
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('دليل ألوان التجويد',
+                style: Theme.of(context).textTheme.titleLarge),
+            for (final row in _tajweedColors)
+              ListTile(
+                dense: true,
+                leading: CircleAvatar(
+                    radius: 13, backgroundColor: night ? row.$2 : row.$1),
+                title: Text(row.$3),
+                subtitle: Text(row.$4),
+              ),
+            const Text(
+              'الألوان للتذكير فقط، والنطق الصحيح يُؤخذ بالتلقي من شيخ متقن.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ReaderBar extends StatelessWidget {
+  const _ReaderBar({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [for (final child in children) Flexible(child: child)],
+      ),
+    );
+  }
+}
+
+/// Covers the page for self-testing. Tap to reveal one more line, or drag.
+class _Curtain extends StatefulWidget {
+  const _Curtain({super.key});
+  @override
+  State<_Curtain> createState() => _CurtainState();
+}
+
+class _CurtainState extends State<_Curtain> {
+  double _shown = 0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          final height = box.maxHeight;
+          final line = height / 16;
+          void move(double by) => setState(
+              () => _shown = (_shown + by).clamp(0.0, height).toDouble());
+          return Align(
+            alignment: Alignment.bottomCenter,
+            child: GestureDetector(
+              onTap: () => move(line),
+              onVerticalDragUpdate: (d) => move(d.delta.dy),
+              child: Container(
+                width: double.infinity,
+                height: height - _shown,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                alignment: Alignment.topCenter,
+                padding: const EdgeInsets.only(top: 8),
+                child: height - _shown < 40
+                    ? null
+                    : const Text('اضغط لإظهار سطر، أو اسحب'),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+/// One colour-coded tajweed page, downloaded once then read offline.
+class TajweedMushafPage extends StatefulWidget {
+  const TajweedMushafPage(
+      {super.key, required this.index, required this.page});
+  final MushafIndex index;
+  final int page;
+  @override
+  State<TajweedMushafPage> createState() => _TajweedMushafPageState();
+}
+
+class _TajweedMushafPageState extends State<TajweedMushafPage> {
+  Future<File>? _file;
+  bool? _dark;
+
+  void _load(bool dark) {
+    _dark = dark;
+    final images = MushafImages.instance;
+    _file = images.page(widget.page, dark: dark);
+    // Fetch the next page ahead of the swipe; a failure is retried later.
+    if (widget.page < MushafImages.pageCount) {
+      images.page(widget.page + 1, dark: dark).then((_) {}, onError: (_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: Settings.nightMushaf,
+        builder: (context, night, _) {
+          final dark = night && Theme.of(context).brightness == Brightness.dark;
+          if (_dark != dark) _load(dark);
+          final paper = dark ? const Color(0xFF0D0F12) : Colors.white;
+          return ColoredBox(
+            color: paper,
+            child: FutureBuilder<File>(
+              key: ValueKey(dark),
+              future: _file,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) return _offline(dark);
+                final file = snapshot.data;
+                if (file == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return LayoutBuilder(builder: (context, box) {
+                  final image = Image.file(file,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.medium,
+                      semanticLabel: 'صفحة المصحف ${widget.page}',
+                      errorBuilder: (_, __, ___) => _offline(dark));
+                  // In landscape the page fills the width and scrolls.
+                  return box.maxWidth > box.maxHeight
+                      ? SingleChildScrollView(
+                          child: SizedBox(
+                              width: box.maxWidth,
+                              height: box.maxWidth * 2,
+                              child: image))
+                      : Center(child: image);
+                });
+              },
+            ),
+          );
+        },
+      );
+
+  /// Without the image the digital text is still readable offline.
+  Widget _offline(bool dark) => Column(children: [
+        Material(
+          child: ListTile(
+            leading: const Icon(Icons.cloud_off),
+            title: const Text('صفحة المصحف تحتاج إنترنت أول مرة'),
+            subtitle: const Text('يظهر النص الرقمي الآن'),
+            trailing: IconButton(
+              tooltip: 'إعادة المحاولة',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => setState(() => _load(dark)),
+            ),
+          ),
+        ),
+        Expanded(
+            child: DigitalMushafPage(index: widget.index, page: widget.page)),
+      ]);
 }
 
 class DigitalMushafPage extends StatelessWidget {

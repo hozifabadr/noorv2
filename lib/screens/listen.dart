@@ -6,6 +6,8 @@ import '../data/repository.dart';
 import '../services/audio.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
+import '../services/ayah_reciters.dart';
+import '../services/settings.dart';
 import 'devotional.dart';
 import 'common.dart';
 import 'playlists.dart' as playlist_ui;
@@ -62,6 +64,21 @@ class _ListenScreenState extends State<ListenScreen> {
                   subtitle: const Text('استماع وتحميل'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => open(context, const DevotionalScreen()),
+                )),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Card(child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.auto_stories_outlined)),
+                  title: const Text('الاستماع بالأجزاء'),
+                  subtitle: const Text('اختر من أي جزء إلى أي جزء'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => showModalBottomSheet<void>(
+                    context: context,
+                    showDragHandle: true,
+                    isScrollControlled: true,
+                    builder: (_) => const _JuzPicker(),
+                  ),
                 )),
               ),
               Padding(
@@ -132,6 +149,106 @@ class _ListenScreenState extends State<ListenScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _JuzPicker extends StatefulWidget {
+  const _JuzPicker();
+  @override
+  State<_JuzPicker> createState() => _JuzPickerState();
+}
+
+class _JuzPickerState extends State<_JuzPicker> {
+  int from = 1, to = 1;
+  AyahReciter reciter = Settings.favoriteAyahReciter.value;
+  bool loading = false;
+  String? error;
+
+  Future<void> _play() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      await QuranAudio.playJuz(reciter, from, to);
+      if (mounted) Navigator.pop(context);
+    } on PlayerInterruptedException {
+      // A different recording was selected while loading.
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'تعذر التشغيل. تحقق من الاتصال بالإنترنت.');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Widget _juz(String label, int value, ValueChanged<int> changed) =>
+      DropdownButtonFormField<int>(
+        key: ValueKey('$label-$value'),
+        initialValue: value,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          for (var i = 1; i <= 30; i++)
+            DropdownMenuItem(value: i, child: Text('الجزء $i')),
+        ],
+        onChanged: (v) {
+          if (v != null) changed(v);
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final count = to - from + 1;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('الاستماع بالأجزاء',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: _juz('من', from, (v) => setState(() {
+                    from = v;
+                    if (to < v) to = v;
+                  }))),
+              const SizedBox(width: 12),
+              Expanded(child: _juz('إلى', to, (v) => setState(() {
+                    to = v;
+                    if (from > v) from = v;
+                  }))),
+            ]),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<AyahReciter>(
+              initialValue: reciter,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'القارئ'),
+              items: [
+                for (final r in AyahReciter.all)
+                  DropdownMenuItem(value: r, child: Text(r.label)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => reciter = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            Text('عدد الأجزاء: $count · يحتاج اتصالًا بالإنترنت'),
+            if (error != null)
+              Text(error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: loading ? null : _play,
+              icon: const Icon(Icons.play_arrow),
+              label: Text(loading ? 'جارٍ التحضير…' : 'تشغيل'),
+            ),
+          ],
+        ),
       ),
     );
   }
