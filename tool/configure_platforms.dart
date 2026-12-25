@@ -222,6 +222,11 @@ void _android() {
     salawat.copySync('${resources.path}/salawat.mp3');
     rawNames.add('salawat');
   }
+  // Recorded voices of the adhkar reminders.
+  for (final name in ['dhikr_1', 'dhikr_2']) {
+    File('assets/audio/$name.mp3').copySync('${resources.path}/$name.mp3');
+    rawNames.add(name);
+  }
   final drawable = Directory('android/app/src/main/res/drawable')
     ..createSync(recursive: true);
   File('${drawable.path}/ic_notification.xml').writeAsStringSync('''

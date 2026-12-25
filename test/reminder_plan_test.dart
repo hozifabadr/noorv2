@@ -48,6 +48,17 @@ void main() {
     expect(ReminderPlan.owns(ReminderPlan.testId), isFalse);
   });
 
+  test('صوتا الأذكار يتناوبان بين الصباح والمساء والنوم', () {
+    final turns = [
+      for (var d = 25; d <= 26; d++)
+        for (var turn = 0; turn < 3; turn++)
+          ReminderPlan.dhikrSound(DateTime(2026, 12, d), turn),
+    ];
+    for (var i = 1; i < turns.length; i++) {
+      expect(turns[i], isNot(turns[i - 1]));
+    }
+  });
+
   test('الأذان يظل قابلًا للجدولة عند تعذر منطقة الهاتف ولا تُعاد مواعيد ماضية', () async {
     final p = PrayerPreferences.instance;
     await p.setPlace(PrayerPlace.cities[0]);

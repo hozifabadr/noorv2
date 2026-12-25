@@ -22,12 +22,16 @@ class PlannedReminder {
     this.at, {
     this.prayer = false,
     this.voice,
+    this.sound,
   });
   final int id;
   final String title, body;
   final tz.TZDateTime at;
   final bool prayer;
   final AdhanVoice? voice;
+
+  /// Recorded voice of an adhkar reminder: `dhikr_1` or `dhikr_2`.
+  final String? sound;
 
   Map<String, Object> nativeArgs() => {
     'id': id,
@@ -39,7 +43,8 @@ class PlannedReminder {
   };
 
   String payload(bool exact) =>
-      'noor5|${at.millisecondsSinceEpoch}|${voice?.id ?? "-"}|$exact|$body';
+      'noor5|${at.millisecondsSinceEpoch}|${voice?.id ?? "-"}|$exact|$body'
+      '${sound == null ? "" : "|$sound"}';
 }
 
 class ReminderPlan {
@@ -54,6 +59,15 @@ class ReminderPlan {
               500) *
           16 +
       slot;
+
+  /// The two recordings take turns through morning, evening and sleep, in
+  /// that order, day after day. The result does not change on rescheduling.
+  static String dhikrSound(DateTime date, int turn) {
+    final day = DateTime.utc(date.year, date.month, date.day)
+            .millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+    return 'dhikr_${(day * 3 + turn) % 2 + 1}';
+  }
 
   static bool owns(int id) =>
       (id >= idStart && id < idEnd) || (id >= 710000 && id < 711000);
@@ -99,7 +113,8 @@ class ReminderPlan {
       final now = tz.TZDateTime.from(instant, deviceZone);
       for (var d = 0; d < days; d++) {
         final day = tz.TZDateTime(deviceZone, now.year, now.month, now.day + d);
-        void add(int slot, int minutes, String title, String body) {
+        void add(int slot, int minutes, String title, String body,
+            {String? sound}) {
           final time = tz.TZDateTime(
             deviceZone,
             day.year,
@@ -109,7 +124,8 @@ class ReminderPlan {
             minutes % 60,
           );
           if (time.isAfter(instant)) {
-            other.add(PlannedReminder(idFor(day, slot), title, body, time));
+            other.add(PlannedReminder(
+                idFor(day, slot), title, body, time, sound: sound));
           }
         }
 
@@ -119,16 +135,19 @@ class ReminderPlan {
             pref.morningMinutes,
             'أذكار الصباح',
             'حان وقت ورد أذكار الصباح',
+            sound: dhikrSound(day, 0),
           );
           add(
             6,
             pref.eveningMinutes,
             'أذكار المساء',
             'حان وقت ورد أذكار المساء',
+            sound: dhikrSound(day, 1),
           );
         }
         if (pref.sleep)
-          add(7, pref.sleepMinutes, 'أذكار النوم', 'اختم يومك بذكر الله');
+          add(7, pref.sleepMinutes, 'أذكار النوم', 'اختم يومك بذكر الله',
+              sound: dhikrSound(day, 2));
         if (pref.friday && day.weekday == DateTime.friday) {
           add(
             8,
@@ -226,6 +245,8 @@ class Reminders extends ChangeNotifier {
         await dir.create(recursive: true);
         for (final name in [
           if (await _hasAsset(_salawatCaf)) 'salawat.caf',
+          'dhikr_1.caf',
+          'dhikr_2.caf',
           'madinah_fajr_alert.caf',
           ...AdhanVoice.installedVoices.map((v) => v.caf),
         ]) {
@@ -366,6 +387,27 @@ class Reminders extends ChangeNotifier {
 
   NotificationDetails _details(PlannedReminder item) {
     final voice = item.voice;
+    final dhikr = item.sound;
+    if (dhikr != null) {
+      // Android fixes the sound per channel, so each recording has its own.
+      return NotificationDetails(
+        android: AndroidNotificationDetails(
+          'noor_${dhikr}_v1',
+          dhikr == 'dhikr_1' ? 'الأذكار (الصوت الأول)' : 'الأذكار (الصوت الثاني)',
+          channelDescription: 'تذكير أذكار الصباح والمساء والنوم بالصوت',
+          importance: Importance.high,
+          priority: Priority.high,
+          playSound: true,
+          sound: RawResourceAndroidNotificationSound(dhikr),
+          icon: 'ic_notification',
+        ),
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentSound: true,
+          sound: '$dhikr.caf',
+        ),
+      );
+    }
     return NotificationDetails(
       android: AndroidNotificationDetails(
         voice != null
