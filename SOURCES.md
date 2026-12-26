@@ -183,3 +183,9 @@
 - التعرف على الصوت: خدمة الهاتف (Android SpeechRecognizer)، ولا يُحفظ التسجيل داخل التطبيق.
 - `lib/data/recitation_spellings.dart`: فروق الإملاء، مستخرجة بمقارنة نص التطبيق
   بالنص الإملائي في حزمة @ghoran/text 0.0.9.
+
+## التسميع
+
+- موديل `tarteel-ai/whisper-base-ar-quran` من Tarteel AI (رخصة Apache 2.0)، مبني على Whisper من OpenAI (رخصة MIT).
+- نسخة sherpa-onnx (int8) من إصدار `whisper-base-ar-quran-v1` في المستودع `madi-madi/quran-kareem-models`، وتُحمّل عند أول استخدام ويُتحقق منها بـ SHA-256.
+- Silero VAD (رخصة MIT) لتقسيم الصوت عند الوقفات، و sherpa-onnx (رخصة Apache 2.0) لتشغيل الموديل على الهاتف.

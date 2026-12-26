@@ -40,12 +40,11 @@ void _android() {
       );
     }
   }
-  // Recitation practice: Android 11+ hides speech services unless asked for.
-  if (!s.contains('android.speech.RecognitionService')) {
+  // Recitation practice must not hide the app from phones without a microphone.
+  if (!s.contains('android.hardware.microphone')) {
     s = s.replaceFirst(
       '<application',
       '<uses-feature android:name="android.hardware.microphone" android:required="false"/>\n'
-          '    <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>\n'
           '    <application',
     );
   }

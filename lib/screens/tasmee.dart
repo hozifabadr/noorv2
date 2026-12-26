@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +8,8 @@ import '../data/repository.dart';
 import '../services/audio.dart';
 import '../services/recitation.dart';
 import '../services/settings.dart';
+import '../services/tasmee_engine.dart';
+import '../services/tasmee_model.dart';
 import 'quran.dart' show arabicNumber;
 
 /// The words to recite, hidden until they are said: one Mushaf page, or a
@@ -83,6 +87,11 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
   String? _error;
   bool _listening = false;
   final _current = GlobalKey();
+  TasmeeEngine? _engine;
+
+  /// The model is being downloaded or loaded, or the last words recognized.
+  String? _busy;
+  double? _progress;
 
   @override
   void initState() {
@@ -99,6 +108,7 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
   void dispose() {
     _speech.setMethodCallHandler(null);
     if (_listening) _speech.invokeMethod<void>('stop').catchError((Object _) {});
+    _engine?.dispose();
     super.dispose();
   }
 
@@ -111,6 +121,7 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
       _preview = null;
       _heard = '';
     });
+    _engine?.reset();
   }
 
   /// Keeps the words of an unfinished phrase.
@@ -121,42 +132,103 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
   }
 
   Future<void> _fromPhone(MethodCall call) async {
-    if (!mounted || _done == null) return;
-    if (call.method == 'heard') {
-      final data = (call.arguments as Map).cast<String, Object?>();
-      final text = data['text'] as String? ?? '';
-      setState(() {
-        if (data['final'] == true) {
-          if (text.isNotEmpty) _heard = text;
-          _settle();
-        } else if (text.isNotEmpty) {
-          _heard = text;
-          // The last word may still be incomplete.
-          final words = text.trim().split(RegExp(r'\s+'))..removeLast();
-          _preview = _done!.copy()..hear(words.join(' '));
-        }
-      });
-      _follow();
-      if (_done!.done) await _stop();
+    if (!mounted) return;
+    if (call.method == 'pcm') {
+      _engine?.feed(call.arguments as Uint8List);
     } else if (call.method == 'stopped') {
       final code = call.arguments as int? ?? 0;
-      setState(() {
+      await _finish();
+      if (mounted && code != 0) setState(() => _error = 'تعذر استخدام الميكروفون.');
+    }
+  }
+
+  void _hear(Heard heard) {
+    if (!mounted || _done == null) return;
+    setState(() {
+      if (heard.isFinal) {
+        if (heard.text.isNotEmpty) _heard = heard.text;
         _settle();
-        _listening = false;
-        _error = switch (code) {
-          0 => null,
-          1 || 2 || 4 => 'التعرف على الصوت يحتاج إنترنت الآن. تحقق من الاتصال.',
-          3 => 'تعذر استخدام الميكروفون.',
-          9 => 'اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف.',
-          12 || 13 => 'اللغة العربية غير متاحة في خدمة التعرف على الصوت بالهاتف.',
-          _ => 'توقف الاستماع (رمز $code). اضغط ابدأ مرة أخرى.',
-        };
+      } else if (heard.text.isNotEmpty) {
+        _heard = heard.text;
+        // The last word may still be incomplete.
+        final words = heard.text.split(RegExp(r'\s+'))..removeLast();
+        _preview = _done!.copy()..hear(words.join(' '));
+      }
+    });
+    _follow();
+    if (_done!.done && _listening) _stop();
+  }
+
+  Future<bool> _agreeToDownload() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('تحميل موديل التسميع'),
+          content: Text(
+              'يُحمّل مرة واحدة (حوالي ${TasmeeModel.megabytes} ميجا)، وبعدها يعمل التسميع بدون إنترنت. يُفضّل استخدام الواي فاي.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('لاحقًا')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('تحميل')),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Downloads the model if needed and loads it.
+  Future<bool> _prepare() async {
+    if (_engine != null) return true;
+    try {
+      if (!await TasmeeModel.ready()) {
+        if (!mounted || !await _agreeToDownload() || !mounted) return false;
+        setState(() {
+          _busy = 'جاري تحميل الموديل…';
+          _progress = 0;
+        });
+        var shown = 0;
+        await TasmeeModel.download((value) {
+          final percent = (value * 100).floor();
+          if (mounted && percent != shown) {
+            shown = percent;
+            setState(() => _progress = value);
+          }
+        }, () => !mounted);
+      }
+      if (!mounted) return false;
+      setState(() {
+        _busy = 'جاري تجهيز الموديل…';
+        _progress = null;
       });
+      final engine = await TasmeeEngine.start(_hear);
+      if (!mounted) {
+        engine.dispose();
+        return false;
+      }
+      _engine = engine;
+      return true;
+    } catch (error) {
+      debugPrint('Tasmee model: $error');
+      if (mounted) {
+        setState(() => _error =
+            'تعذر تجهيز التسميع. تحقق من الإنترنت ومساحة التخزين ثم حاول مرة أخرى.');
+      }
+      return false;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = null;
+          _progress = null;
+        });
+      }
     }
   }
 
   Future<void> _start() async {
     setState(() => _error = null);
+    if (!await _prepare() || !mounted) return;
     try {
       await QuranAudio.player.pause();
       final answer = await _speech.invokeMethod<String>('start');
@@ -165,8 +237,7 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
         _listening = answer == 'ok';
         _error = switch (answer) {
           'denied' => 'يلزم إذن الميكروفون للتسميع.',
-          'unavailable' =>
-            'لا توجد خدمة تعرف على الصوت. ثبّت تطبيق Google أو حدّثه.',
+          'unavailable' => 'تعذر استخدام الميكروفون.',
           _ => null,
         };
       });
@@ -176,15 +247,29 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
   }
 
   Future<void> _stop() async {
-    setState(() {
-      _settle();
-      _listening = false;
-    });
     try {
       await _speech.invokeMethod<void>('stop');
     } catch (_) {
       // Nothing is listening.
     }
+    await _finish();
+  }
+
+  /// Recognizes what was said just before the microphone stopped.
+  Future<void> _finish() async {
+    if (!mounted || !_listening) return;
+    setState(() {
+      _listening = false;
+      _busy = 'لحظة…';
+    });
+    // Let the last pieces of sound arrive first.
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await _engine?.flush();
+    if (!mounted) return;
+    setState(() {
+      _settle();
+      _busy = null;
+    });
   }
 
   void _restartAt(int word) {
@@ -199,6 +284,7 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
       _preview = null;
       _heard = '';
     });
+    _engine?.reset();
   }
 
   void _follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -371,6 +457,16 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
                     textAlign: TextAlign.center,
                   ),
                 ),
+                if (_busy != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Column(children: [
+                      LinearProgressIndicator(value: _progress),
+                      Text(_progress == null
+                          ? _busy!
+                          : '$_busy ${(_progress! * 100).floor()}٪'),
+                    ]),
+                  ),
                 if (_heard.isNotEmpty)
                   Text(_heard,
                       maxLines: 1,
@@ -405,17 +501,21 @@ class _TasmeeScreenState extends State<TasmeeScreen> {
                               _settle();
                               _done!.hint();
                             });
+                            // What is still unrecognized was before the help.
+                            _engine?.reset();
                             _follow();
                           },
                     child: const Text('ساعدني'),
                   ),
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: _listening
-                          ? _stop
-                          : shown.done
-                              ? null
-                              : _start,
+                      onPressed: _busy != null
+                          ? null
+                          : _listening
+                              ? _stop
+                              : shown.done
+                                  ? null
+                                  : _start,
                       icon: Icon(_listening ? Icons.stop : Icons.mic),
                       label: Text(_listening ? 'إيقاف' : 'ابدأ'),
                     ),
