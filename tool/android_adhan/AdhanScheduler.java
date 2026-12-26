@@ -19,6 +19,10 @@ import java.util.Map;
 final class AdhanScheduler {
     static final String FIRE = "com.sadaqa.noor.nativeadhan.FIRE";
     static final int TEST_ID = 729000;
+    static final String SALAWAT = "com.sadaqa.noor.nativeadhan.SALAWAT";
+    static final int SALAWAT_ID = 729001;
+    private static final String SALAWAT_MINUTES = "salawatMinutes";
+    private static final String SALAWAT_AT = "salawatAt";
     private static final String STORE = "noor_native_adhan_v1";
     private static final String KEY = "alarms";
     private static final long MAX_LATE = 5 * 60 * 1000L;
@@ -65,7 +69,7 @@ final class AdhanScheduler {
             throw new IllegalArgumentException("Invalid prayer alarm ID");
         }
         String raw = (String)map.get("raw");
-        if (raw == null || !raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary)_adhan|dhikr_[12])")
+        if (raw == null || !raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary)_adhan|dhikr_([12]|jumuah|salawat))")
                 || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0) {
             throw new IllegalArgumentException("Missing adhan recording");
         }
@@ -182,9 +186,66 @@ final class AdhanScheduler {
         return scheduled;
     }
 
+    private static PendingIntent salawatPending(Context c, int flags) {
+        Intent intent = new Intent(c, AdhanAlarmReceiver.class).setAction(SALAWAT);
+        return PendingIntent.getBroadcast(c, SALAWAT_ID, intent, flags | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static boolean scheduleSalawat(Context c, long at) {
+        if (!canSchedule(c)) return false;
+        try {
+            AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
+            PendingIntent pi = salawatPending(c, PendingIntent.FLAG_UPDATE_CURRENT);
+            if (Build.VERSION.SDK_INT >= 23) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+            prefs(c).edit().putLong(SALAWAT_AT, at).commit();
+            return true;
+        } catch (RuntimeException e) {
+            Log.e("NoorAdhan", "Schedule salawat", e);
+            return false;
+        }
+    }
+
+    /** The interval salawat reminder: one alarm that books the next one.
+     * Zero minutes turns it off. Reopening the app keeps the running count. */
+    static boolean salawat(Context c, int minutes) {
+        boolean raw = c.getResources().getIdentifier("salawat", "raw", c.getPackageName()) != 0;
+        if (minutes <= 0 || !raw || !canSchedule(c)) {
+            PendingIntent pi = salawatPending(c, PendingIntent.FLAG_NO_CREATE);
+            if (pi != null) {
+                AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
+                if (am != null) am.cancel(pi);
+                pi.cancel();
+            }
+            prefs(c).edit().remove(SALAWAT_MINUTES).remove(SALAWAT_AT).commit();
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (prefs(c).getInt(SALAWAT_MINUTES, 0) == minutes
+                && prefs(c).getLong(SALAWAT_AT, 0) > now
+                && salawatPending(c, PendingIntent.FLAG_NO_CREATE) != null) {
+            return true;
+        }
+        prefs(c).edit().putInt(SALAWAT_MINUTES, minutes).commit();
+        return scheduleSalawat(c, now + minutes * 60000L);
+    }
+
+    /** Books the next reminder. False if it was turned off meanwhile. */
+    static boolean nextSalawat(Context c) {
+        int minutes = prefs(c).getInt(SALAWAT_MINUTES, 0);
+        if (minutes <= 0) return false;
+        scheduleSalawat(c, System.currentTimeMillis() + minutes * 60000L);
+        return true;
+    }
+
     /** Re-register only future alarms; never start a media service at boot. */
     static void restore(Context c) {
         if (!canSchedule(c)) return;
+        // Alarms are lost at boot: start the salawat interval again.
+        nextSalawat(c);
         LinkedHashMap<Integer, JSONObject> rows = load(c);
         LinkedHashMap<Integer, JSONObject> registered = new LinkedHashMap<>();
         for (Map.Entry<Integer, JSONObject> entry : rows.entrySet()) {

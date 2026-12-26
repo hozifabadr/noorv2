@@ -10,6 +10,10 @@ import org.json.JSONObject;
 public final class AdhanAlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (AdhanScheduler.SALAWAT.equals(intent.getAction())) {
+            salawat(context);
+            return;
+        }
         if (!AdhanScheduler.FIRE.equals(intent.getAction())) return;
         JSONObject alarm = AdhanScheduler.take(context, intent);
         if (alarm == null || !AdhanPlaybackService.notificationsAllowed(context)) return;
@@ -18,11 +22,30 @@ public final class AdhanAlarmReceiver extends BroadcastReceiver {
                 .putExtra("raw", alarm.optString("raw"))
                 .putExtra("title", alarm.optString("title"))
                 .putExtra("body", alarm.optString("body"));
-        // A dhikr reminder never interrupts the adhan; show it without sound.
-        if (AdhanPlaybackService.isDhikr(playback) && AdhanPlaybackService.isAdhanActive()) {
+        // A recorded reminder never interrupts a sound already playing.
+        if (AdhanPlaybackService.isDhikr(playback) && AdhanPlaybackService.isActive()) {
             AdhanPlaybackService.showReminder(context, playback);
             return;
         }
+        start(context, playback);
+    }
+
+    private static void salawat(Context context) {
+        if (!AdhanScheduler.nextSalawat(context)
+                || !AdhanPlaybackService.notificationsAllowed(context)) return;
+        Intent playback = new Intent(context, AdhanPlaybackService.class)
+                .putExtra("id", AdhanScheduler.SALAWAT_ID)
+                .putExtra("raw", "salawat")
+                .putExtra("title", "الصلاة على النبي ﷺ")
+                .putExtra("body", "صلِّ على محمد ﷺ");
+        if (AdhanPlaybackService.isActive()) {
+            AdhanPlaybackService.showReminder(context, playback);
+            return;
+        }
+        start(context, playback);
+    }
+
+    private static void start(Context context, Intent playback) {
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(playback);
             else context.startService(playback);

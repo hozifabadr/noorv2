@@ -1072,6 +1072,15 @@ class _ReminderScreenState extends State<ReminderScreen> {
                         await _run(() => prefs.setInt('salawatMinutes', minutes));
                       },
               ),
+            _switch('آية الصلاة على النبي ﷺ خمس مرات', 'reminderSalawatAyah',
+                prefs.salawatAyah),
+            if (prefs.salawatAyah)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(prefs.place == null
+                    ? 'الساعة 10 صباحًا فقط الآن؛ حدّد موقعك لتعمل بعد الصلوات أيضًا.'
+                    : 'الساعة 10 صباحًا، وبعد الظهر والعصر والمغرب والعشاء بـ25 دقيقة.'),
+              ),
             _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
             if (prefs.adhkar) ...[
               _timeTile(

@@ -173,6 +173,10 @@ class PrayerPreferences extends ChangeNotifier {
   }
   bool get adhan => _prefs.getBool('reminderAdhan') ?? true;
   bool get salawat => _prefs.getBool('reminderSalawat') ?? false;
+  /// The recorded verse, five times a day. Separate from the interval reminder.
+  bool get salawatAyah => _prefs.getBool('reminderSalawatAyah') ?? false;
+  static const salawatMorningMinutes = 10 * 60;
+  static const salawatAfterPrayer = Duration(minutes: 25);
   static const minSalawatMinutes = 5;
   static const maxSalawatMinutes = 24 * 60;
   int get salawatMinutes => (_prefs.getInt('salawatMinutes') ?? 60)

@@ -72,4 +72,17 @@ void main() {
     final muted = ReminderPlan.build(p, now, days: 2, deviceZone: null, limit: 60);
     expect(muted.every((e) => e.voice == null), isTrue);
   });
+
+  test('آية الصلاة على النبي خمس مرات في اليوم عند تفعيلها فقط', () async {
+    final p = PrayerPreferences.instance;
+    await p.setPlace(PrayerPlace.cities[0]);
+    final zone = tz.getLocation('Africa/Cairo');
+    final now = tz.TZDateTime(zone, 2026, 12, 22);
+    int count() => ReminderPlan.build(p, now, days: 1, deviceZone: zone, limit: 60)
+        .where((e) => e.sound == 'dhikr_salawat')
+        .length;
+    expect(count(), 0);
+    await p.setBool('reminderSalawatAyah', true);
+    expect(count(), 5);
+  });
 }

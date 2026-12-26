@@ -38,6 +38,7 @@ public final class AdhanPlaybackService extends Service {
             .build();
     private static int activeId = -1;
     private static boolean activeDhikr;
+    private Intent playing;
     private MediaPlayer player;
     private AudioManager audio;
     private AudioFocusRequest focusRequest;
@@ -52,7 +53,11 @@ public final class AdhanPlaybackService extends Service {
     /** Adhkar recordings share this player with the adhan. */
     static boolean isDhikr(Intent request) {
         String raw = request.getStringExtra("raw");
-        return raw != null && raw.startsWith("dhikr_");
+        return raw != null && (raw.startsWith("dhikr_") || isSalawat(request));
+    }
+
+    private static boolean isSalawat(Intent request) {
+        return "salawat".equals(request.getStringExtra("raw"));
     }
 
     /** A silent notification that stays after the recording has finished. */
@@ -178,6 +183,9 @@ public final class AdhanPlaybackService extends Service {
             return START_NOT_STICKY;
         }
         releasePlayer();
+        // The adhan replaces a playing reminder: keep that reminder visible.
+        if (activeDhikr && activeId >= 0 && playing != null) showReminder(this, playing);
+        playing = request;
         activeId = request.getIntExtra("id", -1);
         activeDhikr = isDhikr(request);
         createChannel(this);
@@ -194,7 +202,16 @@ public final class AdhanPlaybackService extends Service {
             int raw = getResources().getIdentifier(request.getStringExtra("raw"), "raw", getPackageName());
             if (raw == 0) throw new IllegalStateException("Missing adhan asset");
             audio = (AudioManager)getSystemService(AUDIO_SERVICE);
-            if (!requestFocus()) {
+            // The short salawat only lowers a running recitation.
+            if (!requestFocus(isSalawat(request)
+                    ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                    : AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)) {
+                if (isSalawat(request)) {
+                    // Frequent reminder: stay silent during calls.
+                    showReminder(this, request);
+                    stopSelf();
+                    return START_NOT_STICKY;
+                }
                 // Respect calls, other exclusive audio, and system focus rules.
                 fallback(this, request);
                 stopSelf();
@@ -258,17 +275,16 @@ public final class AdhanPlaybackService extends Service {
         }
     };
 
-    private boolean requestFocus() {
+    private boolean requestFocus(int gain) {
         if (audio == null) return false;
         int result;
         if (Build.VERSION.SDK_INT >= 26) {
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            focusRequest = new AudioFocusRequest.Builder(gain)
                     .setAudioAttributes(ATTRIBUTES).setWillPauseWhenDucked(true)
                     .setOnAudioFocusChangeListener(focusChange).build();
             result = audio.requestAudioFocus(focusRequest);
         } else {
-            result = audio.requestAudioFocus(focusChange, AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+            result = audio.requestAudioFocus(focusChange, AudioManager.STREAM_MUSIC, gain);
         }
         hasFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         return hasFocus;

@@ -13,6 +13,7 @@ import 'downloads.dart';
 import 'ayah_reciters.dart';
 import '../data/repository.dart';
 import '../data/mushaf.dart';
+import '../data/rub.dart';
 import 'playlists.dart';
 import 'session.dart';
 
@@ -223,14 +224,39 @@ class QuranAudio {
     ];
   }
 
+  /// [count] quarters of a hizb, starting at quarter [first] (1..240).
+  static List<(Surah, int)> rubAyat(List<Surah> quran, int first, int count) {
+    if (first < 1 || count < 1 || first + count - 1 > rubStarts.length) {
+      throw ArgumentError('Invalid quarter range: $first+$count');
+    }
+    final all = [
+      for (final surah in quran)
+        for (var ayah = 1; ayah <= surah.verses.length; ayah++) (surah, ayah),
+    ];
+    final next = first - 1 + count;
+    return all.sublist(rubStarts[first - 1] - 1,
+        next < rubStarts.length ? rubStarts[next] - 1 : all.length);
+  }
+
   /// Plays whole ajza ayah by ayah, so they start and stop on their borders.
   static Future<void> playJuz(AyahReciter reciter, int from, int to) async {
     final ayat =
         juzAyat(await MushafIndex.data, await Repository.quran, from, to);
+    await _playRange(
+        reciter, ayat, from == to ? 'الجزء $from' : 'الأجزاء $from–$to');
+  }
+
+  static Future<void> playRub(AyahReciter reciter, int first, int count) async {
+    final ayat = rubAyat(await Repository.quran, first, count);
+    await _playRange(reciter, ayat,
+        count == 1 ? 'ربع من الجزء ${(first - 1) ~/ 8 + 1}' : '$count أرباع');
+  }
+
+  static Future<void> _playRange(
+      AyahReciter reciter, List<(Surah, int)> ayat, String album) async {
     await Reminders.instance.requestMediaPermissionOnce();
     final downloads = QuranDownloads.instance;
     await downloads.init();
-    final album = from == to ? 'الجزء $from' : 'الأجزاء $from–$to';
     final sources = <AudioSource>[];
     for (final (surah, ayah) in ayat) {
       final uri = reciter.urlFor(surah.id, ayah);

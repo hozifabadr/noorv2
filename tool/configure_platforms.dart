@@ -223,7 +223,7 @@ void _android() {
     rawNames.add('salawat');
   }
   // Recorded voices of the adhkar reminders.
-  for (final name in ['dhikr_1', 'dhikr_2']) {
+  for (final name in ['dhikr_1', 'dhikr_2', 'dhikr_jumuah', 'dhikr_salawat']) {
     File('assets/audio/$name.mp3').copySync('${resources.path}/$name.mp3');
     rawNames.add(name);
   }

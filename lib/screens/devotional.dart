@@ -54,22 +54,51 @@ class DevotionalCatalog {
   }
 }
 
+/// The sheikhs, each opening their own recordings.
+class DevotionalArtists extends StatelessWidget {
+  const DevotionalArtists({super.key});
+
+  @override
+  Widget build(BuildContext context) => Loader<List<DevotionalTrack>>(
+    future: DevotionalCatalog.data,
+    builder: (all) {
+      final groups = <String, List<DevotionalTrack>>{};
+      for (final track in all) {
+        groups.putIfAbsent(track.artist, () => []).add(track);
+      }
+      return ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          for (final entry in groups.entries)
+            Card(child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.mic_none)),
+              title: Text(entry.key),
+              subtitle: Text('عدد التسجيلات: ${entry.value.length}'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => open(context, DevotionalScreen(artist: entry.key)),
+            )),
+        ],
+      );
+    },
+  );
+}
+
 class DevotionalScreen extends StatefulWidget {
-  const DevotionalScreen({super.key});
+  const DevotionalScreen({super.key, required this.artist});
+  final String artist;
 
   @override
   State<DevotionalScreen> createState() => _DevotionalScreenState();
 }
 
 class _DevotionalScreenState extends State<DevotionalScreen> {
-  String artist = 'الكل';
   String category = 'الكل';
   bool savedOnly = false;
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('الابتهالات والمدائح'),
+      title: Text(widget.artist),
       actions: [
         IconButton(
           tooltip: savedOnly ? 'عرض كل التسجيلات' : 'التسجيلات المحملة',
@@ -84,22 +113,11 @@ class _DevotionalScreenState extends State<DevotionalScreen> {
       builder: (all) => AnimatedBuilder(
         animation: QuranDownloads.instance,
         builder: (context, _) {
-          final artists = ['الكل', ...all.map((t) => t.artist).toSet()];
           final tracks = all.where((t) =>
-            (artist == 'الكل' || t.artist == artist) &&
+            t.artist == widget.artist &&
             (category == 'الكل' || t.category == category) &&
             (!savedOnly || QuranDownloads.instance.isDownloaded(t.uri))).toList();
           return Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: DropdownButtonFormField<String>(
-                initialValue: artist,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'المبتهل', prefixIcon: Icon(Icons.mic_none)),
-                items: [for (final name in artists) DropdownMenuItem(value: name, child: Text(name))],
-                onChanged: (v) { if (v != null) setState(() => artist = v); },
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: SegmentedButton<String>(

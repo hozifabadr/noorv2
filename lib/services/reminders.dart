@@ -30,7 +30,7 @@ class PlannedReminder {
   final bool prayer;
   final AdhanVoice? voice;
 
-  /// Recorded voice of an adhkar reminder: `dhikr_1` or `dhikr_2`.
+  /// Recorded voice: `dhikr_1`, `dhikr_2`, `dhikr_jumuah` or `dhikr_salawat`.
   final String? sound;
 
   Map<String, Object> nativeArgs() => {
@@ -154,6 +154,7 @@ class ReminderPlan {
             9 * 60,
             'تذكير الجمعة',
             'قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ',
+            sound: 'dhikr_jumuah',
           );
         }
         if (pref.daily)
@@ -162,7 +163,25 @@ class ReminderPlan {
             pref.dailyMinutes,
             'وردك اليومي',
             'اقرأ آية اليوم وحديث اليوم وأكمل وردك',
+            sound: dhikrSound(day, 0),
           );
+        if (pref.salawatAyah) {
+          const title = 'الصلاة على النبي ﷺ';
+          const body = 'صلِّ على محمد ﷺ';
+          add(11, PrayerPreferences.salawatMorningMinutes, title, body,
+              sound: 'dhikr_salawat');
+          // After the four prayers; needs the prayer location.
+          final times = pref.times(day);
+          var slot = 12;
+          for (final name in ['الظهر', 'العصر', 'المغرب', 'العشاء']) {
+            final id = idFor(day, slot++);
+            final time = times[name]?.add(PrayerPreferences.salawatAfterPrayer);
+            if (time != null && time.isAfter(instant)) {
+              other.add(PlannedReminder(id, title, body, time,
+                  sound: 'dhikr_salawat'));
+            }
+          }
+        }
         final tomorrow = DateTime(day.year, day.month, day.day + 1);
         final reason = pref.fastingReason(tomorrow);
         if (reason != null)
@@ -171,6 +190,7 @@ class ReminderPlan {
             pref.fastingMinutes,
             'تذكير بالصيام',
             'غدًا صيام $reason لمن استطاع إن شاء الله',
+            sound: dhikrSound(day, 2),
           );
       }
     }
@@ -247,6 +267,8 @@ class Reminders extends ChangeNotifier {
           if (await _hasAsset(_salawatCaf)) 'salawat.caf',
           'dhikr_1.caf',
           'dhikr_2.caf',
+          'dhikr_jumuah.caf',
+          'dhikr_salawat.caf',
           'madinah_fajr_alert.caf',
           ...AdhanVoice.installedVoices.map((v) => v.caf),
         ]) {
@@ -393,8 +415,14 @@ class Reminders extends ChangeNotifier {
       return NotificationDetails(
         android: AndroidNotificationDetails(
           'noor_${dhikr}_v1',
-          dhikr == 'dhikr_1' ? 'الأذكار (الصوت الأول)' : 'الأذكار (الصوت الثاني)',
-          channelDescription: 'تذكير أذكار الصباح والمساء والنوم بالصوت',
+          dhikr == 'dhikr_salawat'
+              ? 'آية الصلاة على النبي'
+              : dhikr == 'dhikr_jumuah'
+              ? 'تذكير الجمعة'
+              : dhikr == 'dhikr_1'
+                  ? 'التذكيرات (الصوت الأول)'
+                  : 'التذكيرات (الصوت الثاني)',
+          channelDescription: 'الأذكار والورد والجمعة والصيام بالصوت',
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,
@@ -536,7 +564,20 @@ class Reminders extends ChangeNotifier {
       final mustRegister = force || !_registeredOnce || oldExact != exact;
       const salawatId = 729001;
       final existing = await _plugin.pendingNotificationRequests();
-      if (pref.enabled && pref.salawat && notificationsAllowed) {
+      // On Android the native player gives the recording a stop button and
+      // the media volume, like the adhan.
+      var nativeSalawat = false;
+      if (Platform.isAndroid && _nativeAvailable) {
+        final wanted = pref.enabled && pref.salawat && notificationsAllowed;
+        nativeSalawat = await _native.invokeMethod<bool>('salawat', {
+              'minutes': wanted && exact ? pref.salawatMinutes : 0,
+            }) ==
+            true;
+      }
+      if (pref.enabled &&
+          pref.salawat &&
+          notificationsAllowed &&
+          !nativeSalawat) {
         // The recording is optional: without it the system sound is used.
         final voice = await _hasAsset(
           Platform.isIOS ? _salawatCaf : _salawatMp3,

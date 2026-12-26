@@ -273,6 +273,9 @@ class _MushafReaderState extends State<MushafReader> {
   bool _bars = true;
   bool _hide = false;
   double? _slide;
+  final _zoom = TransformationController();
+  bool _zoomed = false;
+  Size _pageSize = Size.zero;
 
   bool get _memorize => widget.mode == MushafMode.memorize;
 
@@ -285,7 +288,27 @@ class _MushafReaderState extends State<MushafReader> {
   @override
   void dispose() {
     _controller.dispose();
+    _zoom.dispose();
     super.dispose();
+  }
+
+  void _setZoom(double scale) {
+    final s = scale.clamp(1.0, 4.0).toDouble();
+    // Magnify around the middle of the page.
+    _zoom.value = Matrix4.diagonal3Values(s, s, 1)
+      ..setTranslationRaw(
+          _pageSize.width * (1 - s) / 2, _pageSize.height * (1 - s) / 2, 0);
+    setState(() => _zoomed = s > 1.01);
+  }
+
+  /// +1 makes the page or the text bigger, -1 smaller.
+  void _resize(int step) {
+    if (_digital) {
+      Settings.setFontSize(
+          (Settings.fontSize.value + step * 3).clamp(18.0, 44.0).toDouble());
+    } else {
+      _setZoom(_zoom.value.getMaxScaleOnAxis() + step * 0.5);
+    }
   }
 
   void _go(int page) {
@@ -402,6 +425,7 @@ class _MushafReaderState extends State<MushafReader> {
           _digital ? Icons.image_outlined : Icons.text_fields,
           _digital ? 'صفحة المصحف الملوّنة' : 'النص الرقمي',
           () {
+            _setZoom(1);
             setState(() => _digital = !_digital);
             Settings.setDigitalMushaf(_digital);
           },
@@ -454,11 +478,25 @@ class _MushafReaderState extends State<MushafReader> {
               // A tap on the page shows or hides the toolbars.
               onTap: () => setState(() => _bars = !_bars),
               child: Stack(children: [
-                PageView.builder(
+                LayoutBuilder(builder: (context, box) {
+                  _pageSize = box.biggest;
+                  return InteractiveViewer(
+                    transformationController: _zoom,
+                    minScale: 1,
+                    maxScale: 4,
+                    panEnabled: _zoomed,
+                    scaleEnabled: !_digital,
+                    onInteractionEnd: (_) => setState(() =>
+                        _zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01),
+                    child: PageView.builder(
                   controller: _controller,
+                  // While zoomed, dragging moves the page instead of turning it.
+                  physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
                   // الاتجاه موروث من لغة التطبيق: الصفحات من اليمين لليسار.
                   itemCount: MushafIndex.pageCount,
                   onPageChanged: (i) {
+                    _zoom.value = Matrix4.identity();
+                    _zoomed = false;
                     if (i + 1 == _page + 1) DailyStore.instance.markPage(_page);
                     setState(() => _page = i + 1);
                     Settings.saveMushafPage(i + 1);
@@ -469,8 +507,27 @@ class _MushafReaderState extends State<MushafReader> {
                       : TajweedMushafPage(
                           index: widget.index, key: ValueKey(i), page: i + 1),
                 ),
+                  );
+                }),
                 if (_hide)
                   _Curtain(key: ValueKey('curtain-$_page-$_digital')),
+                if (_bars)
+                  PositionedDirectional(
+                    end: 8,
+                    bottom: 8,
+                    child: Column(children: [
+                      IconButton.filledTonal(
+                        tooltip: 'تكبير',
+                        icon: const Icon(Icons.zoom_in),
+                        onPressed: () => _resize(1),
+                      ),
+                      IconButton.filledTonal(
+                        tooltip: 'تصغير',
+                        icon: const Icon(Icons.zoom_out),
+                        onPressed: () => _resize(-1),
+                      ),
+                    ]),
+                  ),
               ]),
             ),
           ),
