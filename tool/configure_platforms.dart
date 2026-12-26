@@ -193,7 +193,7 @@ void _android() {
     'android.permission.SCHEDULE_EXACT_ALARM"',
     'android.permission.RECEIVE_BOOT_COMPLETED"',
     'android.permission.RECORD_AUDIO"',
-    'android.speech.RecognitionService',
+    'android.hardware.microphone',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
     'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"',
