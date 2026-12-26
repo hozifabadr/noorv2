@@ -31,6 +31,7 @@ void _android() {
     'SCHEDULE_EXACT_ALARM',
     'ACCESS_COARSE_LOCATION',
     'ACCESS_FINE_LOCATION',
+    'RECORD_AUDIO',
   ]) {
     if (!s.contains('android.permission.$permission"')) {
       s = s.replaceFirst(
@@ -38,6 +39,15 @@ void _android() {
         '<uses-permission android:name="android.permission.$permission"/>\n    <application',
       );
     }
+  }
+  // Recitation practice: Android 11+ hides speech services unless asked for.
+  if (!s.contains('android.speech.RecognitionService')) {
+    s = s.replaceFirst(
+      '<application',
+      '<uses-feature android:name="android.hardware.microphone" android:required="false"/>\n'
+          '    <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>\n'
+          '    <application',
+    );
   }
   const noorActivity = 'com.sadaqa.noor.nativeadhan.NoorActivity';
   for (final name in [
@@ -73,6 +83,7 @@ void _android() {
     'AdhanStopReceiver',
     'AdhanRestoreReceiver',
     'AdhanPlaybackService',
+    'SpeechBridge',
   ]) {
     File('tool/android_adhan/$name.java')
         .copySync('${nativeTarget.path}/$name.java');
@@ -182,6 +193,8 @@ void _android() {
     'android.permission.ACCESS_FINE_LOCATION"',
     'android.permission.SCHEDULE_EXACT_ALARM"',
     'android.permission.RECEIVE_BOOT_COMPLETED"',
+    'android.permission.RECORD_AUDIO"',
+    'android.speech.RecognitionService',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
     'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"',

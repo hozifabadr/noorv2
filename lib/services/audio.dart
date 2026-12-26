@@ -238,49 +238,6 @@ class QuranAudio {
         next < rubStarts.length ? rubStarts[next] - 1 : all.length);
   }
 
-  /// Plays whole ajza ayah by ayah, so they start and stop on their borders.
-  static Future<void> playJuz(AyahReciter reciter, int from, int to) async {
-    final ayat =
-        juzAyat(await MushafIndex.data, await Repository.quran, from, to);
-    await _playRange(
-        reciter, ayat, from == to ? 'الجزء $from' : 'الأجزاء $from–$to');
-  }
-
-  static Future<void> playRub(AyahReciter reciter, int first, int count) async {
-    final ayat = rubAyat(await Repository.quran, first, count);
-    await _playRange(reciter, ayat,
-        count == 1 ? 'ربع من الجزء ${(first - 1) ~/ 8 + 1}' : '$count أرباع');
-  }
-
-  static Future<void> _playRange(
-      AyahReciter reciter, List<(Surah, int)> ayat, String album) async {
-    await Reminders.instance.requestMediaPermissionOnce();
-    final downloads = QuranDownloads.instance;
-    await downloads.init();
-    final sources = <AudioSource>[];
-    for (final (surah, ayah) in ayat) {
-      final uri = reciter.urlFor(surah.id, ayah);
-      final item = MediaItem(
-        id: uri.toString(),
-        title: 'سورة ${surah.name} · الآية $ayah',
-        album: album,
-        artist: '${reciter.label} · $album',
-        artUri: _artwork,
-        extras: {'surah': surah.id, 'ayah': ayah, 'reciter': reciter.id},
-      );
-      final local = downloads.localFile(uri);
-      sources.add(local == null
-          ? AudioSource.uri(uri, tag: item)
-          : AudioSource.file(local.path, tag: item));
-    }
-    await player.setSpeed(1.0);
-    await player.setLoopMode(LoopMode.off);
-    await player.setShuffleModeEnabled(false);
-    await player.setAudioSources(sources, initialIndex: 0);
-    // play() completes only when playback ends.
-    handler.play();
-  }
-
   /// Play a user playlist using only files already saved on this device.
   static Future<void> playPlaylist(List<PlaylistEntry> entries) async {
     final downloads = QuranDownloads.instance;

@@ -11,9 +11,12 @@ import 'downloads.dart';
 import 'reminders.dart';
 
 class SavedTrack {
-  const SavedTrack(this.uri, this.item);
+  const SavedTrack(this.uri, this.item, {this.start, this.end});
   final Uri uri;
   final MediaItem item;
+
+  /// Set for a part cut out of a longer recording.
+  final Duration? start, end;
 
   Map<String, Object?> toJson() => {
     'u': uri.toString(),
@@ -22,6 +25,8 @@ class SavedTrack {
     'al': item.album,
     'ar': item.artist,
     'x': item.extras,
+    if (start != null) 'cs': start!.inMilliseconds,
+    if (end != null) 'ce': end!.inMilliseconds,
   };
 
   factory SavedTrack.fromJson(Map<String, dynamic> data) => SavedTrack(
@@ -34,6 +39,8 @@ class SavedTrack {
       artUri: QuranAudio.artwork,
       extras: (data['x'] as Map?)?.cast<String, dynamic>(),
     ),
+    start: data['cs'] == null ? null : Duration(milliseconds: data['cs'] as int),
+    end: data['ce'] == null ? null : Duration(milliseconds: data['ce'] as int),
   );
 
   bool get remote => uri.scheme == 'http' || uri.scheme == 'https';
@@ -155,12 +162,18 @@ class PlaybackSession extends ChangeNotifier {
         return;
       }
       final sources = player.sequence;
-      if (!sources.every((s) => s is UriAudioSource && s.tag is MediaItem)) {
+      if (!sources.every((s) =>
+          (s is UriAudioSource && s.tag is MediaItem) ||
+          (s is ClippingAudioSource && s.tag is MediaItem))) {
         return;
       }
       _items = [
         for (final s in sources)
-          SavedTrack((s as UriAudioSource).uri, s.tag as MediaItem),
+          if (s is ClippingAudioSource)
+            SavedTrack(s.child.uri, s.tag as MediaItem,
+                start: s.start ?? Duration.zero, end: s.end)
+          else
+            SavedTrack((s as UriAudioSource).uri, (s as UriAudioSource).tag as MediaItem),
       ];
       _readySignature = signature;
     }
@@ -205,14 +218,23 @@ class PlaybackSession extends ChangeNotifier {
     final downloads = QuranDownloads.instance;
     return [
       for (final track in _items)
-        AudioSource.uri(_resolve(downloads, track), tag: track.item),
+        if (track.start == null)
+          AudioSource.uri(_resolve(downloads, track), tag: track.item)
+        else
+          ClippingAudioSource(
+            child: AudioSource.uri(_resolve(downloads, track), tag: track.item),
+            start: track.start,
+            end: track.end,
+            tag: track.item,
+          ),
     ];
   }
 
   Uri _resolve(QuranDownloads downloads, SavedTrack track) {
     // Bundled recordings and silent gaps stay as they are.
     if (track.uri.scheme == 'asset') return track.uri;
-    final original = Uri.tryParse(track.item.id);
+    // A part of a surah marks its id with a fragment.
+    final original = Uri.tryParse(track.item.id.split('#').first);
     if (original == null) return track.uri;
     final file = downloads.localFile(original);
     if (file != null) return Uri.file(file.path);

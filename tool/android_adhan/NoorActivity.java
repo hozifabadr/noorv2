@@ -11,6 +11,26 @@ import java.util.List;
 
 /** Retains audio_service's engine and adds the native prayer-alarm bridge. */
 public final class NoorActivity extends AudioServiceActivity {
+    private SpeechBridge speech;
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (code == SpeechBridge.PERMISSION_REQUEST && speech != null) speech.onPermission(grants);
+    }
+
+    @Override
+    protected void onStop() {
+        if (speech != null) speech.interrupt();
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (speech != null) speech.stop();
+        super.onDestroy();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -22,6 +42,19 @@ public final class NoorActivity extends AudioServiceActivity {
     public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
         final Context app = getApplicationContext();
+        final MethodChannel voice = new MethodChannel(
+                engine.getDartExecutor().getBinaryMessenger(), "com.sadaqa.noor/speech");
+        speech = new SpeechBridge(this, voice);
+        voice.setMethodCallHandler((call, result) -> {
+            if ("start".equals(call.method)) {
+                speech.start(result);
+            } else if ("stop".equals(call.method)) {
+                speech.stop();
+                result.success(null);
+            } else {
+                result.notImplemented();
+            }
+        });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),
                 "com.sadaqa.noor/adhan").setMethodCallHandler((call, result) -> {
             try {

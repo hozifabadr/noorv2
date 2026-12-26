@@ -9,6 +9,7 @@ import '../services/settings.dart';
 import '../services/daily_store.dart';
 import '../services/mushaf_images.dart';
 import 'tafsir.dart';
+import 'tasmee.dart';
 import 'common.dart';
 import 'appearance.dart';
 import 'ayah_actions.dart';
@@ -544,6 +545,14 @@ class _MushafReaderState extends State<MushafReader> {
                 icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
                 label: Text(_hide ? 'إظهار الصفحة' : 'إخفاء للتسميع'),
               ),
+              // The speech bridge is written for Android only.
+              if (Platform.isAndroid)
+                TextButton.icon(
+                  onPressed: () => open(context,
+                      TasmeeScreen(index: widget.index, page: _page)),
+                  icon: const Icon(Icons.mic),
+                  label: const Text('سمّع بصوتك'),
+                ),
             ]),
           if (_bars) ...[
             Row(children: [

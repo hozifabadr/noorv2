@@ -4,13 +4,11 @@ import 'package:audio_service/audio_service.dart';
 
 import '../data/repository.dart';
 import '../services/audio.dart';
-import '../data/rub.dart';
 import '../services/downloads.dart';
 import '../services/session.dart';
-import '../services/ayah_reciters.dart';
-import '../services/settings.dart';
 import 'devotional.dart';
 import 'common.dart';
+import 'parts.dart';
 import 'playlists.dart' as playlist_ui;
 
 class ListenScreen extends StatefulWidget {
@@ -22,7 +20,7 @@ class ListenScreen extends StatefulWidget {
 
 class _ListenScreenState extends State<ListenScreen> {
   late final Future<List<Reciter>> _reciters = QuranAudio.fetchReciters();
-  RecitationType _type = RecitationType.muallim;
+  RecitationType _type = RecitationType.murattal;
   String _query = '';
 
   @override
@@ -134,189 +132,10 @@ class _ListenScreenState extends State<ListenScreen> {
           );
         },
       ),
-      const _RangePicker(),
+      PartReciters(reciters: _reciters),
       const DevotionalArtists(),
       ]),
     ));
-  }
-}
-
-/// Listen by ajza or by quarters of a hizb.
-class _RangePicker extends StatefulWidget {
-  const _RangePicker();
-  @override
-  State<_RangePicker> createState() => _RangePickerState();
-}
-
-class _RangePickerState extends State<_RangePicker>
-    with AutomaticKeepAliveClientMixin {
-  bool quarters = false;
-  int from = 1, to = 1;
-  int juz = 1, quarter = 1, count = 1;
-  AyahReciter reciter = Settings.favoriteAyahReciter.value;
-  bool loading = false;
-  String? error;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  /// Number of the chosen starting quarter, 1..240.
-  int get first => (juz - 1) * 8 + quarter;
-
-  Future<void> _play() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-    try {
-      if (quarters) {
-        await QuranAudio.playRub(reciter, first, count);
-      } else {
-        await QuranAudio.playJuz(reciter, from, to);
-      }
-    } on PlayerInterruptedException {
-      // A different recording was selected while loading.
-    } catch (_) {
-      if (mounted) {
-        setState(() => error = 'تعذر التشغيل. تحقق من الاتصال بالإنترنت.');
-      }
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
-  Widget _pick(String label, int value, int length, String Function(int) text,
-          ValueChanged<int> changed) =>
-      DropdownButtonFormField<int>(
-        key: ValueKey('$label-$value'),
-        initialValue: value,
-        isExpanded: true,
-        decoration: InputDecoration(
-            labelText: label, border: const OutlineInputBorder()),
-        items: [
-          for (var i = 1; i <= length; i++)
-            DropdownMenuItem(value: i, child: Text(text(i))),
-        ],
-        onChanged: (v) {
-          if (v != null) changed(v);
-        },
-      );
-
-  String _quarterName(int q) {
-    final hizb = (juz - 1) * 2 + (q - 1) ~/ 4 + 1;
-    const names = ['الأول', 'الثاني', 'الثالث', 'الرابع'];
-    return 'الحزب $hizb · الربع ${names[(q - 1) % 4]}';
-  }
-
-  Widget _startsAt() => FutureBuilder<List<Surah>>(
-        future: Repository.quran,
-        builder: (context, snapshot) {
-          final quran = snapshot.data;
-          if (quran == null) return const SizedBox.shrink();
-          final (surah, ayah) = QuranAudio.rubAyat(quran, first, 1).first;
-          return Card(
-            child: ListTile(
-              title: Text('يبدأ من سورة ${surah.name}، الآية $ayah'),
-              subtitle: Text(surah.verses[ayah - 1],
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: 'AmiriQuran')),
-            ),
-          );
-        },
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final most = rubStarts.length - first + 1;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('أجزاء')),
-            ButtonSegment(value: true, label: Text('أرباع')),
-          ],
-          selected: {quarters},
-          showSelectedIcon: false,
-          onSelectionChanged: (v) => setState(() => quarters = v.first),
-        ),
-        const SizedBox(height: 16),
-        if (!quarters) ...[
-          Row(children: [
-            Expanded(
-                child: _pick('من', from, 30, (i) => 'الجزء $i', (v) => setState(() {
-                      from = v;
-                      if (to < v) to = v;
-                    }))),
-            const SizedBox(width: 12),
-            Expanded(
-                child: _pick('إلى', to, 30, (i) => 'الجزء $i', (v) => setState(() {
-                      to = v;
-                      if (from > v) from = v;
-                    }))),
-          ]),
-          const SizedBox(height: 8),
-          Text('عدد الأجزاء: ${to - from + 1}'),
-        ] else ...[
-          _pick('الجزء', juz, 30, (i) => 'الجزء $i', (v) => setState(() {
-                juz = v;
-                count = count.clamp(1, rubStarts.length - first + 1).toInt();
-              })),
-          const SizedBox(height: 12),
-          _pick('البداية', quarter, 8, _quarterName, (v) => setState(() {
-                quarter = v;
-                count = count.clamp(1, rubStarts.length - first + 1).toInt();
-              })),
-          const SizedBox(height: 8),
-          Row(children: [
-            const Expanded(child: Text('عدد الأرباع')),
-            IconButton.filledTonal(
-              tooltip: 'أقل',
-              icon: const Icon(Icons.remove),
-              onPressed: count > 1 ? () => setState(() => count--) : null,
-            ),
-            SizedBox(
-                width: 48,
-                child: Text('$count',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge)),
-            IconButton.filledTonal(
-              tooltip: 'أكثر',
-              icon: const Icon(Icons.add),
-              onPressed: count < most ? () => setState(() => count++) : null,
-            ),
-          ]),
-          _startsAt(),
-        ],
-        const SizedBox(height: 12),
-        DropdownButtonFormField<AyahReciter>(
-          initialValue: reciter,
-          isExpanded: true,
-          decoration: const InputDecoration(
-              labelText: 'القارئ', border: OutlineInputBorder()),
-          items: [
-            for (final r in AyahReciter.all)
-              DropdownMenuItem(value: r, child: Text(r.label)),
-          ],
-          onChanged: (v) {
-            if (v != null) setState(() => reciter = v);
-          },
-        ),
-        const SizedBox(height: 8),
-        const Text('يحتاج اتصالًا بالإنترنت'),
-        if (error != null)
-          Text(error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: loading ? null : _play,
-          icon: const Icon(Icons.play_arrow),
-          label: Text(loading ? 'جارٍ التحضير…' : 'تشغيل'),
-        ),
-      ],
-    );
   }
 }
 
@@ -664,7 +483,7 @@ class DownloadedAudioScreen extends StatelessWidget {
                 for (final track in savedTracks)
                   RecordingTile(
                     key: ValueKey(track.uri), uri: track.uri,
-                    title: track.title, subtitle: track.artist, assetPath: track.asset,
+                    title: track.title, subtitle: track.artist,
                     onPlay: () => DevotionalCatalog.play(savedTracks, track),
                   ),
               ]);
