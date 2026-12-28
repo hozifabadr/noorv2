@@ -483,7 +483,7 @@ class DownloadedAudioScreen extends StatelessWidget {
                 for (final track in savedTracks)
                   RecordingTile(
                     key: ValueKey(track.uri), uri: track.uri,
-                    title: track.title, subtitle: track.artist, assetPath: track.asset,
+                    title: track.title, subtitle: track.artist,
                     onPlay: () => DevotionalCatalog.play(savedTracks, track),
                   ),
               ]);

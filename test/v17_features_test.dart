@@ -82,6 +82,8 @@ void main() {
           .id,
       'minshawy',
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('ayah-range-play')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('ayah-range-play')));
     await tester.pumpAndSettle();
     expect(result?.from, 2);

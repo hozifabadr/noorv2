@@ -128,7 +128,7 @@ Future<AyahAction?> showAyahActions(
               leading: const CircleAvatar(
                 child: Icon(Icons.play_arrow_rounded),
               ),
-              title: const Text('سماع الآية'),
+              title: const Text('استماع'),
               subtitle: Text(favorite.label),
               onTap: () => Navigator.pop(sheetContext, AyahAction.listen),
               trailing: IconButton(
@@ -281,22 +281,28 @@ Future<AyahPlaybackSelection?> showAyahPlaybackSelection(
                 onChanged: (value) =>
                     setState(() => saveFavorite = value ?? false),
               ),
-              const Text('تكرار كل آية'),
-              Wrap(spacing: 8, children: [
-                for (final n in [1, 3, 5, 10])
-                  ChoiceChip(label: Text('$n'), selected: repeat == n,
-                    onSelected: (_) => setState(() => repeat = n)),
-              ]),
-              const Text('تكرار مجموعة الآيات'),
-              Wrap(spacing: 8, children: [
-                for (final n in [1, 3, 5, 0])
-                  ChoiceChip(label: Text(n == 0 ? 'مستمر' : '$n'),
-                    selected: groupRepeat == n,
-                    onSelected: (_) => setState(() => groupRepeat = n)),
-              ]),
+              _CountRow(
+                key: const ValueKey('ayah-repeat'),
+                label: 'تكرار الآية الواحدة',
+                value: repeat,
+                onChanged: (v) => setState(() => repeat = v),
+              ),
+              _CountRow(
+                key: const ValueKey('group-repeat'),
+                label: 'تكرار الآيات كلها',
+                value: groupRepeat,
+                onChanged: (v) => setState(() => groupRepeat = v),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('تكرار الآيات كلها بلا توقف'),
+                value: groupRepeat == 0,
+                onChanged: (v) =>
+                    setState(() => groupRepeat = v == true ? 0 : 1),
+              ),
               const Text('سرعة التلاوة'),
               Wrap(spacing: 8, children: [
-                for (final n in [0.75, 1.0, 1.25, 1.5])
+                for (final n in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
                   ChoiceChip(label: Text('${n}×'), selected: speed == n,
                     onSelected: (_) => setState(() => speed = n)),
               ]),
@@ -325,9 +331,52 @@ Future<AyahPlaybackSelection?> showAyahPlaybackSelection(
   );
 }
 
+/// A number of times, one to twenty. Zero stands for "without stopping".
+class _CountRow extends StatelessWidget {
+  const _CountRow(
+      {super.key,
+      required this.label,
+      required this.value,
+      required this.onChanged});
+  final String label;
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(child: Text(label)),
+        IconButton(
+          tooltip: 'أقل',
+          icon: const Icon(Icons.remove_circle_outline),
+          onPressed: value > 1 ? () => onChanged(value - 1) : null,
+        ),
+        SizedBox(
+          width: 36,
+          child: Text(value == 0 ? '∞' : '$value',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium),
+        ),
+        IconButton(
+          tooltip: 'أكثر',
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed:
+              value > 0 && value < 20 ? () => onChanged(value + 1) : null,
+        ),
+      ]);
+}
+
 Future<void> listenToAyah(BuildContext context, Surah surah, int ayah) async {
   final selection = await showAyahPlaybackSelection(context, surah, ayah);
   if (selection == null || !context.mounted) return;
+  // Every repetition is one entry of the player's queue.
+  final times = (selection.to - selection.from + 1) *
+      selection.repeat *
+      (selection.groupRepeat == 0 ? 1 : selection.groupRepeat);
+  if (times > 3000) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('المقطع طويل جدًا مع هذا التكرار، قلّل الآيات أو التكرار.')));
+    return;
+  }
   if (selection.saveFavorite) {
     try {
       await Settings.setFavoriteAyahReciter(selection.reciter);

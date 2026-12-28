@@ -118,9 +118,11 @@ class PlaybackSession extends ChangeNotifier {
         _speed = (data['s'] as num).toDouble();
         _loop = LoopMode.values[data['l'] as int];
         _hidden = data['h'] as bool;
-        // A queue of ibtihalat streamed by an earlier version: forget it, as
-        // the bundled recordings replaced those links.
-        if (_items.any((t) => t.uri.host == 'archive.org')) _items = const [];
+        // A queue of ibtihalat saved by an earlier version points at links
+        // that are no longer used: forget it.
+        if (_items.any((t) => t.item.id.startsWith('https://archive.org/'))) {
+          _items = const [];
+        }
       }
     } catch (error) {
       debugPrint('Resume state: $error');
@@ -234,8 +236,12 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Uri _resolve(QuranDownloads downloads, SavedTrack track) {
-    // Bundled recordings and silent gaps stay as they are.
-    if (track.uri.scheme == 'asset') return track.uri;
+    // Bundled recordings and silent gaps stay as they are. Ibtihalat saved by
+    // older versions point to files that are no longer bundled.
+    if (track.uri.scheme == 'asset' &&
+        !track.uri.path.contains('devotional/')) {
+      return track.uri;
+    }
     // A part of a surah marks its id with a fragment.
     final original = Uri.tryParse(track.item.id.split('#').first);
     if (original == null) return track.uri;

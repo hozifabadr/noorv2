@@ -41,7 +41,6 @@ flutter:
     - assets/data/tabari/
     - assets/branding/noor_icon.png
     - assets/audio/
-    - assets/devotional/
     - assets/fonts/OFL.txt
     - assets/fonts/NotoSansArabic-OFL.txt
   fonts:

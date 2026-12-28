@@ -199,13 +199,8 @@ void _android() {
       .copySync('${resources.path}/madinah_fajr.mp3');
   final rawNames = <String>['madinah_adhan', 'madinah_fajr'];
   for (final id in [
-    'makkah',
     'naqshbandi',
-    'rifaat',
-    'minshawi',
-    'banna',
     'abdulbasit',
-    'husary',
     'athb',
     'athb2',
   ]) {

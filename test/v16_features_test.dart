@@ -32,7 +32,7 @@ void main() {
 
   test('روابط كل الآيات تطابق أرقام السور والآيات', () async {
     final surahs = await Repository.quran;
-    expect(AyahReciter.all.length, 9);
+    expect(AyahReciter.all.length, 10);
     for (final reciter in AyahReciter.all) {
       final urls = [
         for (final surah in surahs)
@@ -73,7 +73,7 @@ void main() {
     await tester.tap(find.text('آية'));
     await tester.pumpAndSettle();
     expect(find.text('عرض التفسير'), findsOneWidget);
-    expect(find.text('سماع الآية'), findsOneWidget);
+    expect(find.text('استماع'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ayah-action-listen')));
     await tester.pumpAndSettle();
     expect(selected, AyahAction.listen);

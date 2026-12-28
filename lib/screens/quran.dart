@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'dart:io';
 
+import '../data/ayah_marks.dart';
 import '../data/mushaf.dart';
 import '../data/repository.dart';
 import '../services/audio.dart' show normalizeArabic;
@@ -15,17 +16,18 @@ import 'appearance.dart';
 import 'ayah_actions.dart';
 import 'listen.dart' show MiniPlayer;
 
-enum MushafMode { read, memorize }
-
-/// The Mushaf tab: choose between reading and memorising.
+/// The Mushaf tab: choose the mushaf, then read.
 class QuranScreen extends StatelessWidget {
   const QuranScreen({super.key});
 
-  void _start(BuildContext context, MushafIndex index, MushafMode mode) {
+  Future<void> _start(
+      BuildContext context, MushafIndex index, bool madinah) async {
+    await Settings.setMadinahMushaf(madinah);
+    if (!context.mounted) return;
     final old = Settings.lastRead;
     final page = Settings.lastMushafPage ??
         (old == null ? 1 : index.pageFor(old.$1, old.$2));
-    open(context, MushafReader(index: index, initialPage: page, mode: mode));
+    open(context, MushafReader(index: index, initialPage: page));
   }
 
   @override
@@ -56,17 +58,19 @@ class QuranScreen extends StatelessWidget {
         builder: (index) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const _EditionSwitch(),
+            option(Icons.palette_outlined, 'مصحف التجويد',
+                'المصحف المجوّد الملوّن بأحكام التجويد',
+                () => _start(context, index, false)),
             const SizedBox(height: 12),
-            option(Icons.auto_stories_outlined, 'قراءة',
-                'مصحف التجويد الملوّن أو مصحف المدينة',
-                () => _start(context, index, MushafMode.read)),
+            option(Icons.auto_stories_outlined, 'مصحف المدينة',
+                'المصحف العادي بدون ألوان',
+                () => _start(context, index, true)),
             const SizedBox(height: 12),
-            option(Icons.psychology_outlined, 'حفظ',
-                'كرّر الآيات بالصوت وأخفِ السطور لتسمّع لنفسك',
-                () => _start(context, index, MushafMode.memorize)),
+            const Text('في أي مصحف: اضغط على الآية للاستماع أو التفسير.',
+                textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            const _DownloadMushafTile(),
+            const _DownloadMushafTile(MushafEdition.tajweed),
+            const _DownloadMushafTile(MushafEdition.madinah),
           ],
         ),
       ),
@@ -125,36 +129,42 @@ class _EditionSwitch extends StatelessWidget {
 }
 
 class _DownloadMushafTile extends StatelessWidget {
-  const _DownloadMushafTile();
+  const _DownloadMushafTile(this.edition);
+  final MushafEdition edition;
 
   @override
   Widget build(BuildContext context) {
     final images = MushafImages.instance;
     return AnimatedBuilder(
-      animation: Listenable.merge([images, Settings.madinahMushaf]),
+      animation: images,
       builder: (context, _) {
-        final edition = images.downloadingEdition ?? _selectedEdition();
+        final busy = images.downloadingEdition == edition;
         final name = edition == MushafEdition.madinah
             ? 'مصحف المدينة'
             : 'مصحف التجويد';
         return Card(
           child: ListTile(
-            leading: Icon(images.downloadingAll
+            leading: Icon(busy
                 ? Icons.stop_circle_outlined
                 : Icons.download_for_offline_outlined),
-            title: Text(images.downloadingAll
+            title: Text(busy
                 ? 'جارٍ تحميل $name ${images.downloaded} / 604'
                 : images.isComplete(edition)
                     ? '$name محفوظ على الهاتف'
                     : 'تحميل $name كاملًا'),
-            subtitle: images.downloadingAll
+            subtitle: busy
                 ? LinearProgressIndicator(
                     value: images.downloaded / MushafImages.pageCount)
                 : Text(
                     'حوالي ${edition.megabytes} ميجا • للقراءة بدون إنترنت'),
             onTap: () async {
-              if (images.downloadingAll) {
+              if (busy) {
                 images.stop();
+                return;
+              }
+              if (images.downloadingAll) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('انتظر انتهاء التحميل الحالي أو أوقفه.')));
                 return;
               }
               try {
@@ -319,12 +329,10 @@ class MushafReader extends StatefulWidget {
     super.key,
     required this.index,
     required this.initialPage,
-    this.mode = MushafMode.read,
   });
 
   final MushafIndex index;
   final int initialPage;
-  final MushafMode mode;
 
   @override
   State<MushafReader> createState() => _MushafReaderState();
@@ -337,13 +345,10 @@ class _MushafReaderState extends State<MushafReader>
     initialPage: _page - 1,
   );
   bool _bars = true;
-  bool _hide = false;
   double? _slide;
   final _zoom = TransformationController();
   bool _zoomed = false;
   Size _pageSize = Size.zero;
-
-  bool get _memorize => widget.mode == MushafMode.memorize;
 
   // A page counts for the ward once it has been open long enough to be read:
   // after 30 seconds, or after 5 if the reader turns on to the next one.
@@ -483,13 +488,14 @@ class _MushafReaderState extends State<MushafReader>
     if (mounted && selected != null) _go(selected);
   }
 
-  /// Page images have no tappable words, so the ayat are offered as a list.
+  /// The ayat of the open page, as the edition on screen breaks its pages.
   Future<void> _chooseAyah({required bool listen}) async {
     final quran = await Repository.quran;
+    final marks = await AyahMarks.load(_selectedEdition());
     if (!mounted) return;
     final ayat = [
-      for (final section in widget.index.sectionsForPage(quran, _page))
-        for (var a = section.first; a <= section.last; a++) (section.surah, a),
+      for (final position in marks.onPage(_page))
+        AyahMarks.verse(quran, position),
     ];
     final picked = await showModalBottomSheet<(Surah, int)>(
       context: context,
@@ -512,14 +518,21 @@ class _MushafReaderState extends State<MushafReader>
       await listenToAyah(context, picked.$1, picked.$2);
       return;
     }
-    final action = await showAyahActions(context, picked.$1, picked.$2);
+    await _ayahActions(picked.$1, picked.$2);
+  }
+
+  /// What a touch on an ayah offers: listening or its tafsir.
+  Future<void> _ayahActions(Surah surah, int ayah) async {
+    final action = await showAyahActions(context, surah, ayah);
     if (!mounted) return;
     if (action == AyahAction.tafsir) {
-      await showVerseTafsir(context, picked.$1, picked.$2);
+      await showVerseTafsir(context, surah, ayah);
     } else if (action == AyahAction.listen) {
-      await listenToAyah(context, picked.$1, picked.$2);
+      await listenToAyah(context, surah, ayah);
     }
   }
+
+  void _toggleBars() => setState(() => _bars = !_bars);
 
   Future<void> _saveBookmark() async {
     await Settings.saveMushafBookmark(_page);
@@ -581,8 +594,10 @@ class _MushafReaderState extends State<MushafReader>
           if (_bars && DailyStore.instance.ready) const _WardProgressBar(),
           Expanded(
             child: GestureDetector(
-              // A tap on the page shows or hides the toolbars.
-              onTap: () => setState(() => _bars = !_bars),
+              // A tap on an ayah opens its choices; a long press, or a tap
+              // away from the text, shows or hides the toolbars.
+              onTap: _toggleBars,
+              onLongPress: _toggleBars,
               child: Stack(children: [
                 LayoutBuilder(builder: (context, box) {
                   _pageSize = box.biggest;
@@ -617,13 +632,13 @@ class _MushafReaderState extends State<MushafReader>
                         index: widget.index,
                         edition: edition,
                         key: ValueKey('${edition.name}-$i'),
-                        page: i + 1);
+                        page: i + 1,
+                        onAyah: _ayahActions,
+                        onBlank: _toggleBars);
                   },
                 ),
                   );
                 }),
-                if (_hide)
-                  _Curtain(key: ValueKey('curtain-$_page')),
                 if (_bars)
                   PositionedDirectional(
                     end: 8,
@@ -645,19 +660,6 @@ class _MushafReaderState extends State<MushafReader>
             ),
           ),
           if (_bars) const MiniPlayer(),
-          if (_memorize)
-            _ReaderBar(children: [
-              TextButton.icon(
-                onPressed: () => _chooseAyah(listen: true),
-                icon: const Icon(Icons.repeat),
-                label: const Text('كرّر واسمع'),
-              ),
-              TextButton.icon(
-                onPressed: () => setState(() => _hide = !_hide),
-                icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
-                label: Text(_hide ? 'إظهار الصفحة' : 'إخفاء للتسميع'),
-              ),
-            ]),
           if (_bars) ...[
             Row(children: [
               Expanded(
@@ -783,51 +785,17 @@ class _ReaderBar extends StatelessWidget {
   }
 }
 
-/// Covers the page for self-testing. Tap to reveal one more line, or drag.
-class _Curtain extends StatefulWidget {
-  const _Curtain({super.key});
-  @override
-  State<_Curtain> createState() => _CurtainState();
-}
-
-class _CurtainState extends State<_Curtain> {
-  double _shown = 0;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, box) {
-          final height = box.maxHeight;
-          final line = height / 16;
-          void move(double by) => setState(
-              () => _shown = (_shown + by).clamp(0.0, height).toDouble());
-          return Align(
-            alignment: Alignment.bottomCenter,
-            child: GestureDetector(
-              onTap: () => move(line),
-              onVerticalDragUpdate: (d) => move(d.delta.dy),
-              child: Container(
-                width: double.infinity,
-                height: height - _shown,
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                alignment: Alignment.topCenter,
-                padding: const EdgeInsets.only(top: 8),
-                child: height - _shown < 40
-                    ? null
-                    : const Text('اضغط لإظهار سطر، أو اسحب'),
-              ),
-            ),
-          );
-        },
-      );
-}
-
 /// One page image of the chosen edition, downloaded once then read offline.
 class MushafImagePage extends StatefulWidget {
   const MushafImagePage(
       {super.key,
       required this.index,
       required this.page,
-      required this.edition});
+      required this.edition,
+      this.onAyah,
+      this.onBlank});
+  final void Function(Surah surah, int ayah)? onAyah;
+  final VoidCallback? onBlank;
   final MushafIndex index;
   final int page;
   final MushafEdition edition;
@@ -838,6 +806,19 @@ class MushafImagePage extends StatefulWidget {
 class _MushafImagePageState extends State<MushafImagePage> {
   Future<File>? _file;
   bool? _dark;
+
+  Future<void> _tap(double fx, double fy) async {
+    final marks = await AyahMarks.load(widget.edition);
+    final position = marks.ayahAt(widget.page, fx, fy);
+    if (position == null) {
+      if (mounted) widget.onBlank?.call();
+      return;
+    }
+    final quran = await Repository.quran;
+    if (!mounted) return;
+    final (surah, ayah) = AyahMarks.verse(quran, position);
+    widget.onAyah?.call(surah, ayah);
+  }
 
   void _load(bool dark) {
     _dark = dark;
@@ -872,13 +853,26 @@ class _MushafImagePageState extends State<MushafImagePage> {
                 // The Madinah pages are ink only: recolour it for the night.
                 final madinah = widget.edition == MushafEdition.madinah;
                 return LayoutBuilder(builder: (context, box) {
-                  final image = Image.file(file,
-                      fit: BoxFit.contain,
+                  final picture = Image.file(file,
+                      fit: BoxFit.fill,
                       filterQuality: FilterQuality.medium,
                       color: madinah && dark ? const Color(0xFFECE6D8) : null,
                       colorBlendMode: BlendMode.srcIn,
                       semanticLabel: 'صفحة المصحف ${widget.page}',
                       errorBuilder: (_, __, ___) => _offline(dark));
+                  // Sized exactly to the page, so a touch maps onto it.
+                  final image = AspectRatio(
+                    aspectRatio: madinah ? 3 / 4 : 1 / 2,
+                    child: LayoutBuilder(
+                      builder: (context, size) => GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: (tap) => _tap(
+                            tap.localPosition.dx / size.maxWidth,
+                            tap.localPosition.dy / size.maxHeight),
+                        child: picture,
+                      ),
+                    ),
+                  );
                   // In landscape the page fills the width and scrolls.
                   return box.maxWidth > box.maxHeight
                       ? SingleChildScrollView(

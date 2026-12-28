@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("voice", choices=["makkah", "naqshbandi", "rifaat", "minshawi", "banna", "abdulbasit", "husary", "athb", "athb2"])
+parser.add_argument("voice", choices=["naqshbandi", "abdulbasit", "athb", "athb2"])
 parser.add_argument("recording", type=Path)
 args = parser.parse_args()
 

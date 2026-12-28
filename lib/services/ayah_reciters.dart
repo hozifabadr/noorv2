@@ -8,6 +8,8 @@ class AyahReciter {
   static const defaultId = 'husary';
   static const all = <AyahReciter>[
     AyahReciter('husary', 'محمود خليل الحصري', 'Husary_128kbps'),
+    AyahReciter('husaryTeaching', 'محمود خليل الحصري', 'Husary_Muallim_128kbps', style: 'المصحف المعلم'),
+    AyahReciter('minshawyTeaching', 'محمد صديق المنشاوي', 'Minshawy_Teacher_128kbps', style: 'المصحف المعلم مع ترديد الأطفال'),
     AyahReciter('minshawy', 'محمد صديق المنشاوي', 'Minshawy_Murattal_128kbps'),
     AyahReciter('abdulbasit', 'عبد الباسط عبد الصمد', 'Abdul_Basit_Murattal_192kbps'),
     AyahReciter('banna', 'محمود علي البنا', 'mahmoud_ali_al_banna_32kbps'),
@@ -15,7 +17,6 @@ class AyahReciter {
     AyahReciter('maher', 'ماهر المعيقلي', 'MaherAlMuaiqly128kbps'),
     AyahReciter('sudais', 'عبد الرحمن السديس', 'Abdurrahmaan_As-Sudais_192kbps'),
     AyahReciter('yasser', 'ياسر الدوسري', 'Yasser_Ad-Dussary_128kbps'),
-    AyahReciter('husaryTeaching', 'محمود خليل الحصري', 'Husary_Muallim_128kbps', style: 'المصحف المعلم'),
   ];
 
   static AyahReciter byId(String? id) =>
