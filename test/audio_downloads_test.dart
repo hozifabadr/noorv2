@@ -7,9 +7,9 @@ import 'package:noor/services/downloads.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('أصوات الأذان التسعة موجودة فعليًا', () async {
+  test('أصوات الأذان كلها موجودة فعليًا', () async {
     await AdhanVoice.init();
-    expect(AdhanVoice.installedVoices.length, 8);
+    expect(AdhanVoice.installedVoices.length, 10);
     for (final voice in [...AdhanVoice.voices, AdhanVoice.fajr]) {
       expect(voice.installed, isTrue);
       expect((await rootBundle.load(voice.mp3)).lengthInBytes, greaterThan(10000));
@@ -26,6 +26,10 @@ void main() {
     expect(catalog.map((t) => t.category).toSet(), containsAll(['ابتهال', 'مديح']));
     expect(catalog.map((t) => t.uri).toSet().length, catalog.length);
     expect(catalog.every((t) => t.uri.scheme == 'https'), isTrue);
+    for (final track in catalog) {
+      final data = await rootBundle.load(track.asset);
+      expect(data.lengthInBytes, greaterThan(10000));
+    }
   });
 
   test('مفاتيح التحميل ثابتة وتفرق بين نُسخ التلاوة', () {

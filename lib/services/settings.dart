@@ -10,6 +10,8 @@ class Settings {
   static final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
   static final startupDuaSound = ValueNotifier<bool>(true);
   static final nightMushaf = ValueNotifier<bool>(true);
+  /// false: صفحات التجويد الملوّنة، true: مصحف المدينة العادي.
+  static final madinahMushaf = ValueNotifier<bool>(false);
   static final favoriteAyahReciter = ValueNotifier<AyahReciter>(AyahReciter.all.first);
 
   static Future<void> init() async {
@@ -22,6 +24,10 @@ class Settings {
       _ => ThemeMode.system,
     };
     nightMushaf.value = _prefs.getBool('nightMushaf') ?? true;
+    // 'digitalMushaf' was the plain choice before the Madinah pages.
+    madinahMushaf.value = _prefs.getBool('madinahMushaf') ??
+        _prefs.getBool('digitalMushaf') ??
+        false;
     startupDuaSound.value = _prefs.getBool('startupDuaSound') ?? true;
     favoriteAyahReciter.value = AyahReciter.byId(_prefs.getString('favoriteAyahReciter'));
   }
@@ -71,9 +77,9 @@ class Settings {
     return value != null && value >= 1 && value <= 604 ? value : null;
   }
 
-  static bool get digitalMushaf => _prefs.getBool('digitalMushaf') ?? false;
-  static Future<void> setDigitalMushaf(bool digital) async {
-    await _prefs.setBool('digitalMushaf', digital);
+  static Future<void> setMadinahMushaf(bool madinah) async {
+    madinahMushaf.value = madinah;
+    await _prefs.setBool('madinahMushaf', madinah);
   }
 
   static int? get lastMushafPage => _validPage('mushafPage');

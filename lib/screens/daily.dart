@@ -21,6 +21,7 @@ import '../services/daily_store.dart';
 import '../services/prayer.dart';
 import '../services/reminders.dart';
 import '../services/settings.dart';
+import '../services/ward.dart';
 import 'adhkar.dart';
 import 'appearance.dart';
 import '../theme/noor_theme.dart';
@@ -89,9 +90,9 @@ class _DailyScreenState extends State<DailyScreen> {
         actions: [
           const AppearanceButton(),
           IconButton(
-            tooltip: 'إعدادات التنبيهات',
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => open(context, const ReminderScreen()),
+            tooltip: 'الإعدادات',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => open(context, const SettingsScreen()),
           ),
         ],
       ),
@@ -208,7 +209,9 @@ class _DailyScreenState extends State<DailyScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${store.pages.length} من ${store.goal} صفحة • أذكار الصباح والمساء',
+                        store.quranDone
+                            ? 'أتممت ورد القرآن (${store.sizeLabel}) ✓'
+                            : 'وردك ${store.sizeLabel} • باقي ${store.remainingLabel}',
                       ),
                       const SizedBox(height: 8),
                       LinearProgressIndicator(
@@ -420,14 +423,16 @@ class PrayerSummary extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: 'الموقع وإعدادات الصلاة',
-                      onPressed: () => open(context, const ReminderScreen()),
+                      onPressed: () => open(context,
+                          const ReminderScreen(section: NotifySection.location)),
                       icon: const Icon(Icons.settings_outlined),
                     ),
                   ],
                 ),
                 if (times.isEmpty)
                   FilledButton.icon(
-                    onPressed: () => open(context, const ReminderScreen()),
+                    onPressed: () => open(context,
+                          const ReminderScreen(section: NotifySection.location)),
                     icon: const Icon(Icons.location_on_outlined),
                     label: const Text('حدّد موقعك لحساب المواقيت'),
                   )
@@ -488,10 +493,99 @@ class PrayerSummary extends StatelessWidget {
 class WardScreen extends StatelessWidget {
   const WardScreen({super.key});
 
-  Future<void> _openAdhkar(BuildContext context, String name) async {
+  Future<void> _openAdhkar(BuildContext context, String kind) async {
     final list = await Repository.adhkar;
-    final category = list.firstWhere((c) => c.title == name);
-    if (context.mounted) open(context, DhikrScreen(category: category));
+    final found = list.where((c) => wardKindOf(c.title) == kind).toList();
+    if (context.mounted && found.isNotEmpty) {
+      open(context, DhikrScreen(category: found.first));
+    }
+  }
+
+  Future<void> _chooseSize(BuildContext context) async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('كم تقرأ كل يوم؟',
+                style: Theme.of(context).textTheme.titleLarge),
+            for (final (rubs, name) in const [
+              (1, 'ربع'),
+              (2, 'نصف حزب (ربعان)'),
+              (4, 'حزب (٤ أرباع)'),
+              (8, 'جزء (٨ أرباع)'),
+              (16, 'جزءان'),
+              (24, 'ثلاثة أجزاء'),
+            ])
+              ListTile(
+                  title: Text(name),
+                  onTap: () => Navigator.pop(context, rubs)),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('عدد صفحات أختاره'),
+              onTap: () => Navigator.pop(context, 0),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    if (picked == 0) {
+      await _numberDialog(context, khatma: false);
+    } else {
+      await DailyStore.instance.setGoalRubs(picked);
+    }
+  }
+
+  Widget _reminderCard(BuildContext context) {
+    final prefs = PrayerPreferences.instance;
+    return Card(
+      child: Column(children: [
+        SwitchListTile(
+          title: const Text('ذكّرني بوردي'),
+          subtitle: const Text(
+              'في موعده، ثم عند العصر إن لم تكمله، وبعد ساعتين إن توقفت في منتصفه'),
+          value: prefs.daily,
+          onChanged: (v) async {
+            if (v && !prefs.enabled) {
+              if (!await Reminders.instance.requestPermissions()) return;
+              await prefs.setBool('remindersEnabled', true);
+            }
+            await prefs.setBool('reminderDaily', v);
+            await Reminders.instance.refresh();
+          },
+        ),
+        if (prefs.daily)
+          ListTile(
+            title: const Text('موعد تذكير الورد'),
+            trailing: Text(TimeOfDay(
+                    hour: prefs.dailyMinutes ~/ 60,
+                    minute: prefs.dailyMinutes % 60)
+                .format(context)),
+            onTap: () async {
+              final t = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(
+                    hour: prefs.dailyMinutes ~/ 60,
+                    minute: prefs.dailyMinutes % 60),
+              );
+              if (t == null) return;
+              await prefs.setInt('dailyMinutes', t.hour * 60 + t.minute);
+              await Reminders.instance.refresh();
+            },
+          ),
+        if (prefs.daily && !prefs.enabled)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              'الإشعارات متوقفة: أطفئ هذا المفتاح ثم شغّله لتفعيلها.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+      ]),
+    );
   }
 
   Future<void> _numberDialog(
@@ -547,7 +641,7 @@ class WardScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('وردي اليومي')),
       body: AnimatedBuilder(
-        animation: store,
+        animation: Listenable.merge([store, PrayerPreferences.instance]),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -563,9 +657,14 @@ class WardScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '${store.pages.length} / ${store.goal} صفحة',
+                      store.quranDone
+                          ? 'أتممت وردك (${store.sizeLabel}) ✓'
+                          : 'باقي ${store.remainingLabel}',
                       style: Theme.of(context).textTheme.headlineMedium,
                     ),
+                    Text(
+                        'وردك ${store.sizeLabel} • قرأت ${store.pages.length} من ${store.goal} صفحة'),
+                    const SizedBox(height: 8),
                     LinearProgressIndicator(
                       value: (store.pages.length / store.goal)
                           .clamp(0.0, 1.0)
@@ -578,29 +677,53 @@ class WardScreen extends StatelessWidget {
                       label: const Text('تابع القراءة'),
                     ),
                     TextButton(
-                      onPressed: () => _numberDialog(context, khatma: false),
-                      child: const Text('تغيير الهدف اليومي'),
+                      onPressed: () => _chooseSize(context),
+                      child: const Text('تغيير مقدار الورد'),
                     ),
                   ],
                 ),
               ),
             ),
-            for (final morning in [true, false])
-              Card(
-                child: CheckboxListTile(
-                  title: Text(morning ? 'أذكار الصباح' : 'أذكار المساء'),
-                  value: morning ? store.morning : store.evening,
-                  onChanged: (v) => store.setDhikr(morning, v ?? false),
-                  secondary: IconButton(
-                    tooltip: 'قراءة الأذكار',
-                    icon: const Icon(Icons.menu_book),
-                    onPressed: () => _openAdhkar(
-                      context,
-                      morning ? 'أذكار الصباح' : 'أذكار المساء',
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('أذكار وردي',
+                        style: Theme.of(context).textTheme.titleLarge),
+                    Wrap(spacing: 8, children: [
+                      for (final e in wardAdhkarNames.entries)
+                        FilterChip(
+                          label: Text(e.value),
+                          selected: store.adhkarChoice.contains(e.key),
+                          onSelected: (v) => store.chooseAdhkar(e.key, v),
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
+            for (final e in wardAdhkarNames.entries)
+              if (store.adhkarChoice.contains(e.key))
+                Card(
+                  child: CheckboxListTile(
+                    title: Text(e.value),
+                    subtitle: !store.done(e.key) &&
+                            store.dhikrLeft(e.key) != null
+                        ? Text(
+                            'باقي ${adhkarItemsLabel(store.dhikrLeft(e.key)!.where((v) => v > 0).length)}')
+                        : null,
+                    value: store.done(e.key),
+                    onChanged: (v) => store.setDone(e.key, v ?? false),
+                    secondary: IconButton(
+                      tooltip: 'قراءة الأذكار',
+                      icon: const Icon(Icons.menu_book),
+                      onPressed: () => _openAdhkar(context, e.key),
                     ),
                   ),
                 ),
-              ),
+            _reminderCard(context),
             const SizedBox(height: 12),
             Card(
               child: Padding(
@@ -717,8 +840,25 @@ class TasbeehScreen extends StatelessWidget {
   }
 }
 
+/// The groups of the notification settings.
+enum NotifySection {
+  location('الموقع ومواقيت الصلاة', Icons.location_on_outlined),
+  adhan('الصلاة والأذان', Icons.mosque_outlined),
+  adhkar('الأذكار', Icons.favorite_border),
+  salawat('الصلاة على النبي ﷺ', Icons.volume_up_outlined),
+  ward('الورد اليومي', Icons.auto_stories_outlined),
+  fasting('الصيام ويوم الجمعة', Icons.calendar_month_outlined);
+
+  const NotifySection(this.title, this.icon);
+  final String title;
+  final IconData icon;
+}
+
 class ReminderScreen extends StatefulWidget {
-  const ReminderScreen({super.key});
+  const ReminderScreen({super.key, this.section});
+
+  /// Null shows the main switch and the list of groups.
+  final NotifySection? section;
   @override
   State<ReminderScreen> createState() => _ReminderScreenState();
 }
@@ -887,18 +1027,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('الصلاة والتنبيهات')),
-      bottomNavigationBar: const SafeArea(child: MiniPlayer()),
-      body: AnimatedBuilder(
-        animation: Listenable.merge([prefs, reminders]),
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          children: [
-            if (busy) const LinearProgressIndicator(),
-            Text('الموقع', style: Theme.of(context).textTheme.titleLarge),
+  List<Widget> _locationItems(BuildContext context) => [
             ListTile(
               leading: const Icon(Icons.location_on_outlined),
               title: Text(prefs.place?.name ?? 'لم يُحدّد الموقع'),
@@ -964,7 +1093,161 @@ class _ReminderScreenState extends State<ReminderScreen> {
                 ],
               ),
             ),
-            const Divider(),
+          ];
+
+  List<Widget> _adhanItems(BuildContext context) => [
+            _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
+            _switch('صوت الأذان عند الصلاة', 'reminderAdhan', prefs.adhan),
+            const SizedBox(height: 12),
+            Text(
+              'اختر صوت الأذان',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const Text(
+              'الأصوات المتوفرة محليًا تُستخدم لتنبيه الصلاة دون إنترنت. أذان الفجر له تسجيل منفصل.',
+            ),
+            for (final voice in AdhanVoice.voices) _voiceTile(voice),
+            _voiceTile(AdhanVoice.fajr, fajr: true),
+            FilledButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => _run(() async {
+                      await reminders.testAdhan();
+                      if (mounted)
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'تم تسجيل تنبيه الاختبار. اقفل الشاشة وانتظر 15 ثانية.',
+                            ),
+                          ),
+                        );
+                    }, refresh: false),
+              icon: const Icon(Icons.alarm),
+              label: const Text('اختبار الأذان بعد 15 ثانية'),
+            ),
+            const Text(
+              'اختبر التنبيه والشاشة مقفولة. تأكد أن صوت المنبه والإشعارات مسموع.',
+            ),
+            if (Theme.of(context).platform == TargetPlatform.android)
+              const Text(
+                'الأذان الكامل يعمل في الخلفية مع إذن المنبهات الدقيقة. افتح الستارة دون قطع الصوت واضغط «إيقاف الأذان» عند رغبتك. لا يُوقفه مجرد قفل الشاشة.',
+              ),
+            if (Theme.of(context).platform == TargetPlatform.iOS)
+              const Text(
+                'على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.',
+              ),
+          ];
+
+  List<Widget> _salawatItems(BuildContext context) => [
+            _switch('التذكير بالصلاة على النبي ﷺ', 'reminderSalawat', prefs.salawat),
+            if (prefs.salawat)
+              ListTile(
+                title: const Text('التذكير كل'),
+                subtitle: Text('${prefs.salawatMinutes} دقيقة'),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: busy
+                    ? null
+                    : () async {
+                        final minutes = await showDialog<int>(
+                          context: context,
+                          builder: (_) => _IntervalDialog(prefs.salawatMinutes),
+                        );
+                        if (minutes == null || !mounted) return;
+                        await _run(() => prefs.setInt('salawatMinutes', minutes));
+                      },
+              ),
+            _switch('آية الصلاة على النبي ﷺ خمس مرات', 'reminderSalawatAyah',
+                prefs.salawatAyah),
+            if (prefs.salawatAyah)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(prefs.place == null
+                    ? 'الساعة 10 صباحًا فقط الآن؛ حدّد موقعك لتعمل بعد الصلوات أيضًا.'
+                    : 'الساعة 10 صباحًا، وبعد الظهر والعصر والمغرب والعشاء بـ25 دقيقة.'),
+              ),
+          ];
+
+  List<Widget> _adhkarItems(BuildContext context) => [
+            _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
+            if (prefs.adhkar) ...[
+              _timeTile(
+                'موعد تذكير الصباح',
+                'morningMinutes',
+                prefs.morningMinutes,
+              ),
+              _timeTile(
+                'موعد تذكير المساء',
+                'eveningMinutes',
+                prefs.eveningMinutes,
+              ),
+            ],
+            _switch('أذكار النوم', 'reminderSleep', prefs.sleep),
+            if (prefs.sleep)
+              _timeTile('موعد أذكار النوم', 'sleepMinutes', prefs.sleepMinutes),
+          ];
+
+  List<Widget> _wardItems(BuildContext context) => [
+            _switch('تذكير الورد اليومي', 'reminderDaily', prefs.daily),
+            if (prefs.daily)
+              _timeTile('موعد تذكير الورد', 'dailyMinutes', prefs.dailyMinutes),
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                  'يذكّرك في موعده بما بقي، ثم عند العصر إن لم تكمله (الرابعة عصرًا إن لم تحدد موقعك)، وبعد ساعتين إن توقفت في منتصفه.'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune),
+              title: const Text('مقدار الورد والأذكار'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => open(context, const WardScreen()),
+            ),
+          ];
+
+  List<Widget> _fastingItems(BuildContext context) => [
+            _switch(
+              'الصيام يومي الاثنين والخميس',
+              'reminderMonThu',
+              prefs.monThu,
+            ),
+            _switch(
+              'صيام الأيام البيض (13، 14، 15)',
+              'reminderWhiteDays',
+              prefs.whiteDays,
+            ),
+            if (prefs.whiteDays || prefs.monThu)
+              _timeTile(
+                'تذكير الصيام مساء اليوم السابق',
+                'fastingMinutes',
+                prefs.fastingMinutes,
+              ),
+            ListTile(
+              title: const Text('تصحيح التاريخ الهجري'),
+              subtitle: const Text('التاريخ حسابي؛ طابق رؤية الهلال في بلدك'),
+              trailing: DropdownButton<int>(
+                value: prefs.hijriAdjustment,
+                items: [
+                  for (int i = -2; i <= 2; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text('${i > 0 ? '+' : ''}$i يوم'),
+                    ),
+                ],
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null)
+                          _run(() => prefs.setInt('hijriAdjustment', v));
+                      },
+              ),
+            ),
+            _switch(
+              'سورة الكهف والصلاة على النبي يوم الجمعة',
+              'reminderFriday',
+              prefs.friday,
+            ),
+          ];
+
+  List<Widget> _mainItems(BuildContext context) => [
             SwitchListTile(
               title: const Text('تفعيل الإشعارات'),
               value: prefs.enabled,
@@ -1014,133 +1297,15 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   ),
                 ),
               ),
-            _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
-            _switch('صوت الأذان عند الصلاة', 'reminderAdhan', prefs.adhan),
-            const SizedBox(height: 12),
-            Text(
-              'اختر صوت الأذان',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const Text(
-              'الأصوات المتوفرة محليًا تُستخدم لتنبيه الصلاة دون إنترنت. أذان الفجر له تسجيل منفصل.',
-            ),
-            for (final voice in AdhanVoice.voices) _voiceTile(voice),
-            _voiceTile(AdhanVoice.fajr, fajr: true),
-            FilledButton.icon(
-              onPressed: busy
-                  ? null
-                  : () => _run(() async {
-                      await reminders.testAdhan();
-                      if (mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'تم تسجيل تنبيه الاختبار. اقفل الشاشة وانتظر 15 ثانية.',
-                            ),
-                          ),
-                        );
-                    }, refresh: false),
-              icon: const Icon(Icons.alarm),
-              label: const Text('اختبار الأذان بعد 15 ثانية'),
-            ),
-            const Text(
-              'اختبر التنبيه والشاشة مقفولة. تأكد أن صوت المنبه والإشعارات مسموع.',
-            ),
-            if (Theme.of(context).platform == TargetPlatform.android)
-              const Text(
-                'الأذان الكامل يعمل في الخلفية مع إذن المنبهات الدقيقة. افتح الستارة دون قطع الصوت واضغط «إيقاف الأذان» عند رغبتك. لا يُوقفه مجرد قفل الشاشة.',
-              ),
-            if (Theme.of(context).platform == TargetPlatform.iOS)
-              const Text(
-                'على iPhone يحدد النظام مدة صوت التنبيه، ولا يمكن للتطبيق التحكم في زر الباور.',
-              ),
-            const Divider(),
-            _switch('التذكير بالصلاة على النبي ﷺ', 'reminderSalawat', prefs.salawat),
-            if (prefs.salawat)
-              ListTile(
-                title: const Text('التذكير كل'),
-                subtitle: Text('${prefs.salawatMinutes} دقيقة'),
-                trailing: const Icon(Icons.edit_outlined),
-                onTap: busy
-                    ? null
-                    : () async {
-                        final minutes = await showDialog<int>(
-                          context: context,
-                          builder: (_) => _IntervalDialog(prefs.salawatMinutes),
-                        );
-                        if (minutes == null || !mounted) return;
-                        await _run(() => prefs.setInt('salawatMinutes', minutes));
-                      },
-              ),
-            _switch('آية الصلاة على النبي ﷺ خمس مرات', 'reminderSalawatAyah',
-                prefs.salawatAyah),
-            if (prefs.salawatAyah)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(prefs.place == null
-                    ? 'الساعة 10 صباحًا فقط الآن؛ حدّد موقعك لتعمل بعد الصلوات أيضًا.'
-                    : 'الساعة 10 صباحًا، وبعد الظهر والعصر والمغرب والعشاء بـ25 دقيقة.'),
-              ),
-            _switch('أذكار الصباح والمساء', 'reminderAdhkar', prefs.adhkar),
-            if (prefs.adhkar) ...[
-              _timeTile(
-                'موعد تذكير الصباح',
-                'morningMinutes',
-                prefs.morningMinutes,
-              ),
-              _timeTile(
-                'موعد تذكير المساء',
-                'eveningMinutes',
-                prefs.eveningMinutes,
-              ),
-            ],
-            _switch(
-              'الصيام يومي الاثنين والخميس',
-              'reminderMonThu',
-              prefs.monThu,
-            ),
-            _switch(
-              'صيام الأيام البيض (13، 14، 15)',
-              'reminderWhiteDays',
-              prefs.whiteDays,
-            ),
-            if (prefs.whiteDays || prefs.monThu)
-              _timeTile(
-                'تذكير الصيام مساء اليوم السابق',
-                'fastingMinutes',
-                prefs.fastingMinutes,
-              ),
-            ListTile(
-              title: const Text('تصحيح التاريخ الهجري'),
-              subtitle: const Text('التاريخ حسابي؛ طابق رؤية الهلال في بلدك'),
-              trailing: DropdownButton<int>(
-                value: prefs.hijriAdjustment,
-                items: [
-                  for (int i = -2; i <= 2; i++)
-                    DropdownMenuItem(
-                      value: i,
-                      child: Text('${i > 0 ? '+' : ''}$i يوم'),
-                    ),
-                ],
-                onChanged: busy
-                    ? null
-                    : (v) {
-                        if (v != null)
-                          _run(() => prefs.setInt('hijriAdjustment', v));
-                      },
-              ),
-            ),
-            _switch('أذكار النوم', 'reminderSleep', prefs.sleep),
-            if (prefs.sleep)
-              _timeTile('موعد أذكار النوم', 'sleepMinutes', prefs.sleepMinutes),
-            _switch(
-              'سورة الكهف والصلاة على النبي يوم الجمعة',
-              'reminderFriday',
-              prefs.friday,
-            ),
-            _switch('آية وحديث وورد اليوم', 'reminderDaily', prefs.daily),
-            if (prefs.daily)
-              _timeTile('موعد تذكير الورد', 'dailyMinutes', prefs.dailyMinutes),
+            for (final section in NotifySection.values)
+              if (section != NotifySection.location)
+                ListTile(
+                  leading: Icon(section.icon),
+                  title: Text(section.title),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () =>
+                      open(context, ReminderScreen(section: section)),
+                ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: busy
@@ -1159,11 +1324,85 @@ class _ReminderScreenState extends State<ReminderScreen> {
                 'التذكير حسب التاريخ الهجري المحسوب لا يغني عن إعلان الرؤية.',
               ),
             ),
+          ];
+
+  @override
+  Widget build(BuildContext context) {
+    final section = widget.section;
+    return Scaffold(
+      appBar: AppBar(title: Text(section?.title ?? 'الإشعارات')),
+      bottomNavigationBar: const SafeArea(child: MiniPlayer()),
+      body: AnimatedBuilder(
+        animation: Listenable.merge([prefs, reminders]),
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            if (section != null &&
+                section != NotifySection.location &&
+                !prefs.enabled)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'لن تصلك هذه التنبيهات حتى تفعّل «تفعيل الإشعارات» في صفحة الإشعارات.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ...switch (section) {
+              null => _mainItems(context),
+              NotifySection.location => _locationItems(context),
+              NotifySection.adhan => _adhanItems(context),
+              NotifySection.adhkar => _adhkarItems(context),
+              NotifySection.salawat => _salawatItems(context),
+              NotifySection.ward => _wardItems(context),
+              NotifySection.fasting => _fastingItems(context),
+            },
           ],
         ),
       ),
     );
   }
+}
+
+/// The app's settings.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  Widget _tile(BuildContext context, IconData icon, String title,
+          String subtitle, VoidCallback onTap) =>
+      Card(
+        child: ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: onTap,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('الإعدادات')),
+        body: ListView(padding: const EdgeInsets.all(12), children: [
+          _tile(
+              context,
+              Icons.notifications_outlined,
+              'الإشعارات',
+              'الأذان والأذكار والصلاة على النبي والورد والصيام',
+              () => open(context, const ReminderScreen())),
+          _tile(context, Icons.auto_stories_outlined, 'وردي اليومي',
+              'مقدار القرآن والأذكار', () => open(context, const WardScreen())),
+          _tile(
+              context,
+              Icons.location_on_outlined,
+              'الموقع ومواقيت الصلاة',
+              'المدينة وطريقة الحساب',
+              () => open(context,
+                  const ReminderScreen(section: NotifySection.location))),
+          _tile(context, Icons.dark_mode_outlined, 'المظهر', 'فاتح أو داكن',
+              () => showAppearanceSheet(context)),
+        ]),
+      );
 }
 
 /// Picks the salawat reminder interval in minutes.
@@ -1283,7 +1522,8 @@ class _QiblaScreenState extends State<QiblaScreen> {
           if (p == null)
             return Center(
               child: FilledButton.icon(
-                onPressed: () => open(context, const ReminderScreen()),
+                onPressed: () => open(context,
+                          const ReminderScreen(section: NotifySection.location)),
                 icon: const Icon(Icons.location_on),
                 label: const Text('حدد موقعك أولًا'),
               ),

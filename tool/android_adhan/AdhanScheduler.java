@@ -65,12 +65,12 @@ final class AdhanScheduler {
         Map<?, ?> map = (Map<?, ?>) input;
         int id = ((Number)map.get("id")).intValue();
         long at = ((Number)map.get("at")).longValue();
-        if (!(id == TEST_ID || (id >= 720000 && id < 728000))) {
+        if (!(id == TEST_ID || (id >= 720000 && id < 729000))) {
             throw new IllegalArgumentException("Invalid prayer alarm ID");
         }
         String raw = (String)map.get("raw");
-        if (raw == null || !raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary)_adhan|dhikr_([12]|jumuah|salawat))")
-                || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0) {
+        if (raw == null || (!"default".equals(raw) && (!raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary|athb|athb2)_adhan|dhikr_([123]|jumuah|salawat(_[0-9]+)?))")
+                || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0))) {
             throw new IllegalArgumentException("Missing adhan recording");
         }
         String title = (String)map.get("title");
@@ -224,10 +224,11 @@ final class AdhanScheduler {
             return false;
         }
         long now = System.currentTimeMillis();
-        if (prefs(c).getInt(SALAWAT_MINUTES, 0) == minutes
-                && prefs(c).getLong(SALAWAT_AT, 0) > now
-                && salawatPending(c, PendingIntent.FLAG_NO_CREATE) != null) {
-            return true;
+        // Book the same time again: some phones drop alarms when they close
+        // an app, and setting it twice does not add a second one.
+        long booked = prefs(c).getLong(SALAWAT_AT, 0);
+        if (prefs(c).getInt(SALAWAT_MINUTES, 0) == minutes && booked > now) {
+            return scheduleSalawat(c, booked);
         }
         prefs(c).edit().putInt(SALAWAT_MINUTES, minutes).commit();
         return scheduleSalawat(c, now + minutes * 60000L);

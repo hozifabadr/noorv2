@@ -9,6 +9,8 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'prayer.dart';
 import 'adhan.dart';
+import 'daily_store.dart';
+import 'ward.dart';
 
 // Android cancels the current notification in its native action receiver.
 @pragma('vm:entry-point')
@@ -30,7 +32,8 @@ class PlannedReminder {
   final bool prayer;
   final AdhanVoice? voice;
 
-  /// Recorded voice: `dhikr_1`, `dhikr_2`, `dhikr_jumuah` or `dhikr_salawat`.
+  /// Recorded voice: `dhikr_jumuah` or one of
+  /// [ReminderPlan.adhkarSounds] and [ReminderPlan.salawatSounds].
   final String? sound;
 
   Map<String, Object> nativeArgs() => {
@@ -38,7 +41,8 @@ class PlannedReminder {
     'at': at.millisecondsSinceEpoch,
     'title': title,
     'body': body,
-    'raw': voice?.rawName ?? sound!,
+    // 'default': a prayer without the adhan, silent during a call.
+    'raw': voice?.rawName ?? sound ?? 'default',
     'payload': payload(true),
   };
 
@@ -51,6 +55,12 @@ class ReminderPlan {
   static const idStart = 720000;
   static const idEnd = 728000;
   static const testId = 729000;
+  // The afternoon and resume reminders of the ward: two more per day.
+  static const wardStart = idEnd;
+  static const wardEnd = 729000;
+
+  static int wardId(DateTime date, int slot) =>
+      wardStart + (idFor(date, 0) - idStart) ~/ 16 * 2 + slot;
 
   static int idFor(DateTime date, int slot) =>
       idStart +
@@ -60,17 +70,32 @@ class ReminderPlan {
           16 +
       slot;
 
-  /// The two recordings take turns through morning, evening and sleep, in
-  /// that order, day after day. The result does not change on rescheduling.
+  /// The recordings of the adhkar reminders, which take turns. A new one is
+  /// added here, in configure_platforms.dart and in AdhanScheduler.java.
+  static const adhkarSounds = ['dhikr_1', 'dhikr_2', 'dhikr_3'];
+
+  /// Turns are morning, evening and sleep: three different voices in a day,
+  /// moving one place the next. Rescheduling does not change the result.
   static String dhikrSound(DateTime date, int turn) {
     final day = DateTime.utc(date.year, date.month, date.day)
             .millisecondsSinceEpoch ~/
         Duration.millisecondsPerDay;
-    return 'dhikr_${(day * 3 + turn) % 2 + 1}';
+    return adhkarSounds[(day + turn) % adhkarSounds.length];
+  }
+
+  /// The recordings of the five daily salawat, which take turns. A new one is
+  /// added here, in configure_platforms.dart and in AdhanScheduler.java.
+  static const salawatSounds = ['dhikr_salawat', 'dhikr_salawat_2'];
+
+  static String salawatSound(DateTime date, int turn) {
+    final day = DateTime.utc(date.year, date.month, date.day)
+            .millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+    return salawatSounds[(day * 5 + turn) % salawatSounds.length];
   }
 
   static bool owns(int id) =>
-      (id >= idStart && id < idEnd) || (id >= 710000 && id < 711000);
+      (id >= idStart && id < wardEnd) || (id >= 710000 && id < 711000);
 
   /// Each prayer has a stable ID based on its calendar date and slot.
   /// Keep prayers first when iOS's 64 pending-notification limit is relevant.
@@ -80,6 +105,7 @@ class ReminderPlan {
     required int days,
     required tz.Location? deviceZone,
     required int limit,
+    WardStatus? ward,
   }) {
     final prayers = <PlannedReminder>[];
     final other = <PlannedReminder>[];
@@ -157,7 +183,7 @@ class ReminderPlan {
             sound: 'dhikr_jumuah',
           );
         }
-        if (pref.daily)
+        if (pref.daily && ward == null)
           add(
             9,
             pref.dailyMinutes,
@@ -165,20 +191,54 @@ class ReminderPlan {
             'اقرأ آية اليوم وحديث اليوم وأكمل وردك',
             sound: dhikrSound(day, 0),
           );
+        if (pref.daily && ward != null) {
+          final isToday = day.year == ward.date.year &&
+              day.month == ward.date.month &&
+              day.day == ward.date.day;
+          final morning = isToday ? ward.todayText : ward.fullText;
+          if (morning != null) {
+            add(9, pref.dailyMinutes, 'وردك اليومي', morning,
+                sound: dhikrSound(day, 0));
+          }
+          // Again at Asr (4 pm without a location) if it is still unread.
+          final first = tz.TZDateTime(deviceZone, day.year, day.month, day.day,
+              pref.dailyMinutes ~/ 60, pref.dailyMinutes % 60);
+          final asr = pref.times(day)['العصر'] ??
+              tz.TZDateTime(deviceZone, day.year, day.month, day.day, 16);
+          final afternoon =
+              isToday ? ward.afternoonText : ward.afternoonFullText;
+          if (afternoon != null &&
+              asr.isAfter(instant) &&
+              asr.isAfter(first)) {
+            other.add(PlannedReminder(
+                wardId(day, 0), 'لم تكمل وردك بعد', afternoon, asr,
+                sound: dhikrSound(day, 1)));
+          }
+          final resume = ward.resumeAt;
+          if (isToday && ward.resumeText != null && resume != null) {
+            final at = tz.TZDateTime.from(resume, deviceZone);
+            if (at.isAfter(instant) && at.day == day.day && at.hour < 23) {
+              other.add(PlannedReminder(
+                  wardId(day, 1), 'أكمل وردك', ward.resumeText!, at,
+                  sound: dhikrSound(day, 1)));
+            }
+          }
+        }
         if (pref.salawatAyah) {
           const title = 'الصلاة على النبي ﷺ';
           const body = 'صلِّ على محمد ﷺ';
           add(11, PrayerPreferences.salawatMorningMinutes, title, body,
-              sound: 'dhikr_salawat');
+              sound: salawatSound(day, 0));
           // After the four prayers; needs the prayer location.
           final times = pref.times(day);
           var slot = 12;
           for (final name in ['الظهر', 'العصر', 'المغرب', 'العشاء']) {
+            final turn = slot - 11;
             final id = idFor(day, slot++);
             final time = times[name]?.add(PrayerPreferences.salawatAfterPrayer);
             if (time != null && time.isAfter(instant)) {
               other.add(PlannedReminder(id, title, body, time,
-                  sound: 'dhikr_salawat'));
+                  sound: salawatSound(day, turn)));
             }
           }
         }
@@ -265,10 +325,9 @@ class Reminders extends ChangeNotifier {
         await dir.create(recursive: true);
         for (final name in [
           if (await _hasAsset(_salawatCaf)) 'salawat.caf',
-          'dhikr_1.caf',
-          'dhikr_2.caf',
+          for (final sound in ReminderPlan.adhkarSounds) '$sound.caf',
           'dhikr_jumuah.caf',
-          'dhikr_salawat.caf',
+          for (final sound in ReminderPlan.salawatSounds) '$sound.caf',
           'madinah_fajr_alert.caf',
           ...AdhanVoice.installedVoices.map((v) => v.caf),
         ]) {
@@ -415,13 +474,11 @@ class Reminders extends ChangeNotifier {
       return NotificationDetails(
         android: AndroidNotificationDetails(
           'noor_${dhikr}_v1',
-          dhikr == 'dhikr_salawat'
-              ? 'آية الصلاة على النبي'
+          ReminderPlan.salawatSounds.contains(dhikr)
+              ? 'الصلاة على النبي (${ReminderPlan.salawatSounds.indexOf(dhikr) + 1})'
               : dhikr == 'dhikr_jumuah'
               ? 'تذكير الجمعة'
-              : dhikr == 'dhikr_1'
-                  ? 'التذكيرات (الصوت الأول)'
-                  : 'التذكيرات (الصوت الثاني)',
+              : 'التذكيرات (الصوت ${ReminderPlan.adhkarSounds.indexOf(dhikr) + 1})',
           channelDescription: 'الأذكار والورد والجمعة والصيام بالصوت',
           importance: Importance.high,
           priority: Priority.high,
@@ -626,13 +683,16 @@ class Reminders extends ChangeNotifier {
               days: Platform.isIOS ? 6 : 30,
               deviceZone: zone,
               limit: Platform.isIOS ? 59 : 500,
+              ward: DailyStore.instance.ready
+                  ? DailyStore.instance.status()
+                  : null,
             )
           : <PlannedReminder>[];
       // On Android, migrate exact voice alarms to the native player. Keep
       // ordinary reminders and all iOS alarms on the existing plugin.
       final nativePlan = Platform.isAndroid && exact && _nativeAvailable
           ? plan
-              .where((r) => r.sound != null || (r.prayer && r.voice != null))
+              .where((r) => r.sound != null || r.prayer)
               .toList()
           : <PlannedReminder>[];
       final nativeRegistered = Platform.isAndroid && _nativeAvailable

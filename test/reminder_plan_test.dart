@@ -48,7 +48,7 @@ void main() {
     expect(ReminderPlan.owns(ReminderPlan.testId), isFalse);
   });
 
-  test('صوتا الأذكار يتناوبان بين الصباح والمساء والنوم', () {
+  test('أصوات الأذكار تتناوب بين الصباح والمساء والنوم', () {
     final turns = [
       for (var d = 25; d <= 26; d++)
         for (var turn = 0; turn < 3; turn++)
@@ -79,7 +79,7 @@ void main() {
     final zone = tz.getLocation('Africa/Cairo');
     final now = tz.TZDateTime(zone, 2026, 12, 22);
     int count() => ReminderPlan.build(p, now, days: 1, deviceZone: zone, limit: 60)
-        .where((e) => e.sound == 'dhikr_salawat')
+        .where((e) => ReminderPlan.salawatSounds.contains(e.sound))
         .length;
     expect(count(), 0);
     await p.setBool('reminderSalawatAyah', true);

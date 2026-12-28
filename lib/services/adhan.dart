@@ -17,6 +17,9 @@ class AdhanVoice {
     AdhanVoice('abdulbasit', 'أذان الشيخ عبد الباسط عبد الصمد', 'عبد الباسط عبد الصمد', 'https://ar.assabile.com/adhan-call-prayer/egypt'),
     AdhanVoice('husary', 'أذان الشيخ محمود خليل الحصري', 'محمود خليل الحصري', 'https://ar.assabile.com/adhan-call-prayer/egypt'),
     AdhanVoice('banna', 'أذان الشيخ محمود علي البنا', 'محمود علي البنا', 'https://ar.assabile.com/adhan-call-prayer/egypt'),
+    // Recordings supplied by the app's owner.
+    AdhanVoice('athb', 'أذان بصوت عذب', 'صوت عذب', ''),
+    AdhanVoice('athb2', 'أذان بصوت عذب (٢)', 'صوت عذب', ''),
   ];
   static const fajr = AdhanVoice('madinah_fajr', 'أذان الفجر من المدينة', 'المدينة المنورة', 'https://doaatv.com/listen/1009/');
   static Set<String> _assets = {};

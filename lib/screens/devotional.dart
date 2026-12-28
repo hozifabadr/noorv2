@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
@@ -13,8 +12,8 @@ import 'common.dart';
 import 'listen.dart';
 
 class DevotionalTrack {
-  const DevotionalTrack(this.title, this.artist, this.category, this.uri, this.source);
-  final String title, artist, category, source;
+  const DevotionalTrack(this.title, this.artist, this.category, this.uri, this.source, this.asset);
+  final String title, artist, category, source, asset;
   final Uri uri;
   factory DevotionalTrack.fromJson(Map<String, dynamic> data) => DevotionalTrack(
     data['title'] as String,
@@ -22,6 +21,7 @@ class DevotionalTrack {
     data['category'] as String,
     Uri.parse(data['url'] as String),
     data['source'] as String,
+    data['asset'] as String,
   );
 }
 
@@ -36,25 +36,18 @@ class DevotionalCatalog {
     final downloads = QuranDownloads.instance;
     await downloads.init();
     await Reminders.instance.requestMediaPermissionOnce();
-    final index = collection.indexWhere((item) => item.uri == track.uri);
+    // All recordings are fully bundled. Use assets rather than unreliable
+    // Archive.org redirects or incomplete files from older releases.
+    final playlist = collection;
+    final index = playlist.indexWhere((item) => item.uri == track.uri);
     if (index < 0) throw StateError('التسجيل غير موجود');
     final sources = <AudioSource>[];
-    for (final item in collection) {
+    for (final item in playlist) {
       final tag = MediaItem(
         id: item.uri.toString(), title: item.title,
         artist: item.artist, album: 'الابتهالات والمدائح • نور',
       );
-      // Recordings are not bundled: the saved copy, or else the network.
-      final file = downloads.localFile(item.uri);
-      sources.add(file == null
-          ? AudioSource.uri(item.uri, tag: tag)
-          : AudioSource.file(file.path, tag: tag));
-    }
-    // Keep what is heard for the first time; a failure just means next time.
-    if (!downloads.isDownloaded(track.uri)) {
-      downloads.download(track.uri).catchError((Object error) {
-        debugPrint('Devotional download: $error');
-      });
+      sources.add(AudioSource.asset(item.asset, tag: tag));
     }
     await QuranAudio.player.setAudioSources(sources, initialIndex: index);
     await QuranAudio.handler.play();
@@ -146,7 +139,7 @@ class _DevotionalScreenState extends State<DevotionalScreen> {
                   final track = tracks[i];
                   return RecordingTile(
                     key: ValueKey(track.uri), uri: track.uri,
-                    title: track.title,
+                    title: track.title, assetPath: track.asset,
                     subtitle: '${track.artist} · ${track.category}',
                     onPlay: () => DevotionalCatalog.play(tracks, track),
                   );

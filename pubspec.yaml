@@ -27,7 +27,6 @@ dependencies:
   geolocator: ^13.0.4
   flutter_compass: ^0.8.1
   path_provider: ^2.1.5
-  sherpa_onnx: ^2.0.4
 
 dev_dependencies:
   flutter_test:
@@ -42,6 +41,7 @@ flutter:
     - assets/data/tabari/
     - assets/branding/noor_icon.png
     - assets/audio/
+    - assets/devotional/
     - assets/fonts/OFL.txt
     - assets/fonts/NotoSansArabic-OFL.txt
   fonts:

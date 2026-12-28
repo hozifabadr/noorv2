@@ -31,7 +31,6 @@ void _android() {
     'SCHEDULE_EXACT_ALARM',
     'ACCESS_COARSE_LOCATION',
     'ACCESS_FINE_LOCATION',
-    'RECORD_AUDIO',
   ]) {
     if (!s.contains('android.permission.$permission"')) {
       s = s.replaceFirst(
@@ -39,14 +38,6 @@ void _android() {
         '<uses-permission android:name="android.permission.$permission"/>\n    <application',
       );
     }
-  }
-  // Recitation practice must not hide the app from phones without a microphone.
-  if (!s.contains('android.hardware.microphone')) {
-    s = s.replaceFirst(
-      '<application',
-      '<uses-feature android:name="android.hardware.microphone" android:required="false"/>\n'
-          '    <application',
-    );
   }
   const noorActivity = 'com.sadaqa.noor.nativeadhan.NoorActivity';
   for (final name in [
@@ -82,7 +73,6 @@ void _android() {
     'AdhanStopReceiver',
     'AdhanRestoreReceiver',
     'AdhanPlaybackService',
-    'SpeechBridge',
   ]) {
     File('tool/android_adhan/$name.java')
         .copySync('${nativeTarget.path}/$name.java');
@@ -192,8 +182,6 @@ void _android() {
     'android.permission.ACCESS_FINE_LOCATION"',
     'android.permission.SCHEDULE_EXACT_ALARM"',
     'android.permission.RECEIVE_BOOT_COMPLETED"',
-    'android.permission.RECORD_AUDIO"',
-    'android.hardware.microphone',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"',
     'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"',
     'com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"',
@@ -218,6 +206,8 @@ void _android() {
     'banna',
     'abdulbasit',
     'husary',
+    'athb',
+    'athb2',
   ]) {
     final mp3 = File('assets/audio/${id}_adhan.mp3');
     final caf = File('assets/audio/${id}_alert.caf');
@@ -235,7 +225,8 @@ void _android() {
     rawNames.add('salawat');
   }
   // Recorded voices of the adhkar reminders.
-  for (final name in ['dhikr_1', 'dhikr_2', 'dhikr_jumuah', 'dhikr_salawat']) {
+  for (final name in ['dhikr_1', 'dhikr_2', 'dhikr_3', 'dhikr_jumuah', 'dhikr_salawat',
+      'dhikr_salawat_2']) {
     File('assets/audio/$name.mp3').copySync('${resources.path}/$name.mp3');
     rawNames.add(name);
   }

@@ -146,7 +146,28 @@ class DhikrScreen extends StatefulWidget {
 }
 
 class _DhikrScreenState extends State<DhikrScreen> {
-  late final List<int> _left = [for (final d in widget.category.items) d.count];
+  late final String? _kind = DailyStore.instance.ready
+      ? wardKindOf(widget.category.title)
+      : null;
+  late final List<int> _left = _restore();
+
+  /// Where the user stopped earlier today, or the full counts.
+  List<int> _restore() {
+    final full = [for (final d in widget.category.items) d.count];
+    final saved =
+        _kind == null ? null : DailyStore.instance.dhikrLeft(_kind!);
+    // A finished category starts over when opened again.
+    if (saved == null ||
+        saved.length != full.length ||
+        saved.every((v) => v == 0)) return full;
+    return saved;
+  }
+
+  @override
+  void dispose() {
+    if (_kind != null) DailyStore.instance.noteInterrupted();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -175,11 +196,10 @@ class _DhikrScreenState extends State<DhikrScreen> {
                     : () {
                         HapticFeedback.lightImpact();
                         setState(() => _left[i]--);
-                        if (_left.every((v) => v == 0)) {
-                          if (widget.category.title == 'أذكار الصباح') {
-                            DailyStore.instance.setDhikr(true, true);
-                          } else if (widget.category.title == 'أذكار المساء') {
-                            DailyStore.instance.setDhikr(false, true);
+                        if (_kind != null) {
+                          DailyStore.instance.saveDhikrLeft(_kind!, _left);
+                          if (_left.every((v) => v == 0)) {
+                            DailyStore.instance.setDone(_kind!, true);
                           }
                         }
                       },

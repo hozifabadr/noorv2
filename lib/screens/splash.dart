@@ -27,6 +27,7 @@ class _NoorSplashState extends State<NoorSplash>
   bool _leaving = false;
   bool _visualDone = false;
   bool _audioDone = false;
+  bool _speaking = false;
   AudioPlayer? _voice;
   Timer? _deadline;
   Timer? _minimum;
@@ -81,16 +82,26 @@ class _NoorSplashState extends State<NoorSplash>
       final asset = _dua == startupDua ? 'assets/audio/startup_dua_human.mp3' : 'assets/audio/startup_quran_human.mp3';
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
       if (!manifest.listAssets().contains(asset)) return;
-      await player.setAsset(asset);
+      final length = await player.setAsset(asset);
       if (!mounted || _leaving || !identical(_voice, player)) return;
+      // Let the whole recording be heard before the screen moves on.
+      _deadline?.cancel();
+      _deadline =
+          Timer((length ?? const Duration(seconds: 30)) +
+              const Duration(seconds: 3), _finish);
+      setState(() => _speaking = true);
       await player.play();
     } catch (e) {
       debugPrint('Startup dua: $e');
     } finally {
       _audioDone = true;
+      if (mounted) setState(() => _speaking = false);
       _tryFinish();
     }
   }
+
+  /// Silences the greeting; [_playDua] then moves on to the app.
+  void _stopVoice() => unawaited(_voice?.stop());
 
   void _tryFinish() {
     if (_visualDone && _audioDone) _finish();
@@ -200,11 +211,28 @@ class _NoorSplashState extends State<NoorSplash>
                     const SizedBox(height: 12),
                     Container(width: 160 * duaReveal, height: 2, color: gold),
                     const SizedBox(height: 22),
-                    TextButton.icon(
-                      onPressed: _finish,
-                      style: TextButton.styleFrom(foregroundColor: gold),
-                      icon: const Icon(Icons.arrow_back),
-                      label: const Text('دخول التطبيق'),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        if (_speaking)
+                          OutlinedButton.icon(
+                            onPressed: _stopVoice,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: gold,
+                              side: const BorderSide(color: gold),
+                            ),
+                            icon: const Icon(Icons.volume_off),
+                            label: const Text('إيقاف الصوت'),
+                          ),
+                        TextButton.icon(
+                          onPressed: _finish,
+                          style: TextButton.styleFrom(foregroundColor: gold),
+                          icon: const Icon(Icons.arrow_back),
+                          label: const Text('دخول التطبيق'),
+                        ),
+                      ],
                     ),
                   ],
                 );

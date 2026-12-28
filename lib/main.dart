@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:audio_service/audio_service.dart';
@@ -38,6 +40,14 @@ Future<void> main() async {
   await PlaybackSession.instance.init();
   await Reminders.instance.init();
   if (PrayerPreferences.instance.enabled) Reminders.instance.refresh();
+  // Rewrite the ward reminders with what is left, shortly after reading.
+  Timer? wardTimer;
+  DailyStore.instance.wardChanged.addListener(() {
+    wardTimer?.cancel();
+    wardTimer = Timer(const Duration(seconds: 2), () {
+      if (PrayerPreferences.instance.enabled) Reminders.instance.refresh();
+    });
+  });
   runApp(const NoorApp());
 }
 

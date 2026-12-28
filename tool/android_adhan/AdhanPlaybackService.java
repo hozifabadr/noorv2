@@ -16,7 +16,9 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
@@ -60,6 +62,12 @@ public final class AdhanPlaybackService extends Service {
         return "salawat".equals(request.getStringExtra("raw"));
     }
 
+    /** Ringing, in a phone call or in an internet call. Needs no permission. */
+    static boolean inCall(Context c) {
+        AudioManager manager = (AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
+        return manager != null && manager.getMode() > AudioManager.MODE_NORMAL;
+    }
+
     /** A silent notification that stays after the recording has finished. */
     static void showReminder(Context c, Intent request) {
         if (!notificationsAllowed(c)) return;
@@ -74,6 +82,30 @@ public final class AdhanPlaybackService extends Service {
         }
         try { manager(c).notify(request.getIntExtra("id", NOTIFICATION_ID), b.build()); }
         catch (RuntimeException e) { Log.w("NoorAdhan", "Reminder notification", e); }
+    }
+
+    /** A prayer time without the adhan: the phone's own notification sound,
+     * or silence during a call. */
+    static void showPrayer(Context c, Intent request) {
+        if (inCall(c)) { showReminder(c, request); return; }
+        String channel = "noor_prayers_native_v1";
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager(c).createNotificationChannel(new NotificationChannel(channel,
+                    "مواقيت الصلاة", NotificationManager.IMPORTANCE_HIGH));
+        }
+        Notification.Builder b = builder(c, channel).setSmallIcon(icon(c))
+                .setContentTitle(request.getStringExtra("title"))
+                .setContentText(request.getStringExtra("body"))
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setDefaults(Notification.DEFAULT_SOUND)
+                .setAutoCancel(true);
+        Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (launch != null) {
+            b.setContentIntent(PendingIntent.getActivity(c, 729101, launch,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
+        try { manager(c).notify(request.getIntExtra("id", NOTIFICATION_ID), b.build()); }
+        catch (RuntimeException e) { Log.w("NoorAdhan", "Prayer notification", e); }
     }
 
     static void stopCurrent(Context context, int id) {
@@ -138,9 +170,12 @@ public final class AdhanPlaybackService extends Service {
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setPriority(Notification.PRIORITY_HIGH)
-                .setSound(null)
-                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,
-                        dhikr ? "إيقاف الصوت" : "إيقاف الأذان", stopPI).build());
+                .setSound(null);
+        // The interval salawat lasts two seconds: no stop button on it.
+        if (!isSalawat(request)) {
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,
+                    dhikr ? "إيقاف الصوت" : "إيقاف الأذان", stopPI).build());
+        }
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launch != null) {
             b.setContentIntent(PendingIntent.getActivity(this, 729101, launch,
@@ -153,6 +188,8 @@ public final class AdhanPlaybackService extends Service {
      * This is the system notification fallback, not the controllable player. */
     static void fallback(Context c, Intent request) {
         if (!notificationsAllowed(c)) return;
+        // Nothing may sound over a call.
+        if (inCall(c)) { showReminder(c, request); return; }
         int raw = c.getResources().getIdentifier(request.getStringExtra("raw"), "raw", c.getPackageName());
         if (raw == 0) return;
         Uri sound = Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + c.getPackageName() + "/" + raw);
@@ -202,12 +239,14 @@ public final class AdhanPlaybackService extends Service {
             int raw = getResources().getIdentifier(request.getStringExtra("raw"), "raw", getPackageName());
             if (raw == 0) throw new IllegalStateException("Missing adhan asset");
             audio = (AudioManager)getSystemService(AUDIO_SERVICE);
+            // During a call the adhan and the reminders are a silent notification.
+            if (inCall(this)) { silence(request); return START_NOT_STICKY; }
             // The short salawat only lowers a running recitation.
             if (!requestFocus(isSalawat(request)
                     ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
                     : AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)) {
-                if (isSalawat(request)) {
-                    // Frequent reminder: stay silent during calls.
+                if (isDhikr(request)) {
+                    // Recorded reminders stay silent during calls.
                     showReminder(this, request);
                     stopSelf();
                     return START_NOT_STICKY;
@@ -253,10 +292,24 @@ public final class AdhanPlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    // A transient competing audio session (e.g. phone call) may pause and later
-    // resume playback. The notification drawer does not change audio focus.
+    private void silence(Intent request) {
+        showReminder(this, request);
+        stopSelf();
+    }
+
+    // The audio mode can change just after the focus does, so look again.
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable callCheck = () -> {
+        if (playing != null && activeId >= 0 && inCall(this)) silence(playing);
+    };
+
+    // A short competing sound pauses and later resumes playback; a call ends it.
+    // The notification drawer does not change audio focus.
     private final AudioManager.OnAudioFocusChangeListener focusChange = change -> {
-        if (change == AudioManager.AUDIOFOCUS_GAIN) {
+        if (change != AudioManager.AUDIOFOCUS_GAIN && playing != null && inCall(this)) {
+            hasFocus = false;
+            silence(playing);
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
             hasFocus = true;
             if (player != null && prepared && resumedOnFocus) {
                 try { player.start(); } catch (IllegalStateException ignored) {}
@@ -272,6 +325,7 @@ public final class AdhanPlaybackService extends Service {
             if (player != null && prepared) {
                 try { if (player.isPlaying()) player.pause(); } catch (IllegalStateException ignored) {}
             }
+            handler.postDelayed(callCheck, 1500);
         }
     };
 
@@ -291,6 +345,7 @@ public final class AdhanPlaybackService extends Service {
     }
 
     private void releasePlayer() {
+        handler.removeCallbacks(callCheck);
         MediaPlayer old = player;
         player = null;
         prepared = false;

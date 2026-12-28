@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'dart:io';
@@ -9,7 +10,6 @@ import '../services/settings.dart';
 import '../services/daily_store.dart';
 import '../services/mushaf_images.dart';
 import 'tafsir.dart';
-import 'tasmee.dart';
 import 'common.dart';
 import 'appearance.dart';
 import 'ayah_actions.dart';
@@ -56,8 +56,10 @@ class QuranScreen extends StatelessWidget {
         builder: (index) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            const _EditionSwitch(),
+            const SizedBox(height: 12),
             option(Icons.auto_stories_outlined, 'قراءة',
-                'مصحف المدينة الملوّن بأحكام التجويد أو النص الرقمي',
+                'مصحف التجويد الملوّن أو مصحف المدينة',
                 () => _start(context, index, MushafMode.read)),
             const SizedBox(height: 12),
             option(Icons.psychology_outlined, 'حفظ',
@@ -72,6 +74,56 @@ class QuranScreen extends StatelessWidget {
   }
 }
 
+/// A button naming the current mushaf; pressing it offers the two choices.
+class _EditionSwitch extends StatelessWidget {
+  const _EditionSwitch();
+
+  Future<void> _choose(BuildContext context) async {
+    final current = Settings.madinahMushaf.value;
+    final picked = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        Widget option(
+                bool madinah, IconData icon, String title, String subtitle) =>
+            ListTile(
+              leading: Icon(icon),
+              title: Text(title),
+              subtitle: Text(subtitle),
+              trailing: madinah == current ? const Icon(Icons.check) : null,
+              selected: madinah == current,
+              onTap: () => Navigator.pop(context, madinah),
+            );
+        return SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('اختر المصحف',
+                style: Theme.of(context).textTheme.titleLarge),
+            option(false, Icons.palette_outlined, 'مصحف التجويد',
+                'ملوّن بأحكام التجويد'),
+            option(true, Icons.auto_stories_outlined, 'مصحف المدينة',
+                'المصحف العادي بدون ألوان'),
+            const SizedBox(height: 8),
+          ]),
+        );
+      },
+    );
+    if (picked != null) await Settings.setMadinahMushaf(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: Settings.madinahMushaf,
+        builder: (context, madinah, _) => FilledButton.tonalIcon(
+          onPressed: () => _choose(context),
+          icon: const Icon(Icons.swap_horiz),
+          label: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(madinah ? 'مصحف المدينة' : 'مصحف التجويد'),
+            const Icon(Icons.arrow_drop_down),
+          ]),
+        ),
+      );
+}
+
 class _DownloadMushafTile extends StatelessWidget {
   const _DownloadMushafTile();
 
@@ -79,42 +131,55 @@ class _DownloadMushafTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final images = MushafImages.instance;
     return AnimatedBuilder(
-      animation: images,
-      builder: (context, _) => Card(
-        child: ListTile(
-          leading: Icon(images.downloadingAll
-              ? Icons.stop_circle_outlined
-              : Icons.download_for_offline_outlined),
-          title: Text(images.downloadingAll
-              ? 'جارٍ التحميل ${images.downloaded} / 604'
-              : images.downloaded == MushafImages.pageCount
-                  ? 'المصحف محفوظ على الهاتف'
-                  : 'تحميل المصحف كاملًا'),
-          subtitle: images.downloadingAll
-              ? LinearProgressIndicator(
-                  value: images.downloaded / MushafImages.pageCount)
-              : const Text('حوالي ١٢٠ ميجا • للقراءة بدون إنترنت'),
-          onTap: () async {
-            if (images.downloadingAll) {
-              images.stop();
-              return;
-            }
-            try {
-              await images.downloadAll(
-                  dark: Theme.of(context).brightness == Brightness.dark &&
-                      Settings.nightMushaf.value);
-            } catch (_) {
-              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text(
-                    'توقف التحميل. تحقق من الإنترنت ثم اضغط للمتابعة.')),
-              );
-            }
-          },
-        ),
-      ),
+      animation: Listenable.merge([images, Settings.madinahMushaf]),
+      builder: (context, _) {
+        final edition = images.downloadingEdition ?? _selectedEdition();
+        final name = edition == MushafEdition.madinah
+            ? 'مصحف المدينة'
+            : 'مصحف التجويد';
+        return Card(
+          child: ListTile(
+            leading: Icon(images.downloadingAll
+                ? Icons.stop_circle_outlined
+                : Icons.download_for_offline_outlined),
+            title: Text(images.downloadingAll
+                ? 'جارٍ تحميل $name ${images.downloaded} / 604'
+                : images.isComplete(edition)
+                    ? '$name محفوظ على الهاتف'
+                    : 'تحميل $name كاملًا'),
+            subtitle: images.downloadingAll
+                ? LinearProgressIndicator(
+                    value: images.downloaded / MushafImages.pageCount)
+                : Text(
+                    'حوالي ${edition.megabytes} ميجا • للقراءة بدون إنترنت'),
+            onTap: () async {
+              if (images.downloadingAll) {
+                images.stop();
+                return;
+              }
+              try {
+                await images.downloadAll(edition,
+                    dark: Theme.of(context).brightness == Brightness.dark &&
+                        Settings.nightMushaf.value);
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text(
+                        'توقف التحميل. تحقق من الإنترنت ثم اضغط للمتابعة.')),
+                  );
+                }
+              }
+            },
+          ),
+        );
+      },
     );
   }
 }
+
+MushafEdition _selectedEdition() => Settings.madinahMushaf.value
+    ? MushafEdition.madinah
+    : MushafEdition.tajweed;
 
 /// Surah and juz index. Returns the chosen page to the reader.
 class QuranIndexScreen extends StatefulWidget {
@@ -265,12 +330,12 @@ class MushafReader extends StatefulWidget {
   State<MushafReader> createState() => _MushafReaderState();
 }
 
-class _MushafReaderState extends State<MushafReader> {
+class _MushafReaderState extends State<MushafReader>
+    with WidgetsBindingObserver {
   late int _page = widget.initialPage.clamp(1, MushafIndex.pageCount).toInt();
   late final PageController _controller = PageController(
     initialPage: _page - 1,
   );
-  late bool _digital = Settings.digitalMushaf;
   bool _bars = true;
   bool _hide = false;
   double? _slide;
@@ -280,14 +345,69 @@ class _MushafReaderState extends State<MushafReader> {
 
   bool get _memorize => widget.mode == MushafMode.memorize;
 
+  // A page counts for the ward once it has been open long enough to be read:
+  // after 30 seconds, or after 5 if the reader turns on to the next one.
+  Timer? _readTimer;
+  DateTime _pageOpened = DateTime.now();
+  bool _wardDone = true;
+
+  void _startPage() {
+    _pageOpened = DateTime.now();
+    _readTimer?.cancel();
+    _readTimer = Timer(const Duration(seconds: 30), () {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null || state == AppLifecycleState.resumed) {
+        DailyStore.instance.markPage(_page);
+      }
+    });
+  }
+
+  void _wardProgress() {
+    final done = DailyStore.instance.quranDone;
+    if (done && !_wardDone && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('أتممت ورد القرآن لهذا اليوم، تقبّل الله منك')));
+    }
+    _wardDone = done;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && DailyStore.instance.ready) {
+      _readTimer?.cancel();
+      DailyStore.instance.noteInterrupted();
+    } else if (state == AppLifecycleState.resumed) {
+      _startPage();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     Settings.saveMushafPage(_page);
+    Settings.madinahMushaf.addListener(_editionChanged);
+    WidgetsBinding.instance.addObserver(this);
+    if (DailyStore.instance.ready) {
+      _wardDone = DailyStore.instance.quranDone;
+      DailyStore.instance.addListener(_wardProgress);
+      _startPage();
+    }
+  }
+
+  void _editionChanged() {
+    _zoom.value = Matrix4.identity();
+    setState(() => _zoomed = false);
   }
 
   @override
   void dispose() {
+    Settings.madinahMushaf.removeListener(_editionChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _readTimer?.cancel();
+    if (DailyStore.instance.ready) {
+      DailyStore.instance.removeListener(_wardProgress);
+      DailyStore.instance.noteInterrupted();
+    }
     _controller.dispose();
     _zoom.dispose();
     super.dispose();
@@ -302,15 +422,9 @@ class _MushafReaderState extends State<MushafReader> {
     setState(() => _zoomed = s > 1.01);
   }
 
-  /// +1 makes the page or the text bigger, -1 smaller.
-  void _resize(int step) {
-    if (_digital) {
-      Settings.setFontSize(
-          (Settings.fontSize.value + step * 3).clamp(18.0, 44.0).toDouble());
-    } else {
+  /// +1 makes the page bigger, -1 smaller.
+  void _resize(int step) =>
       _setZoom(_zoom.value.getMaxScaleOnAxis() + step * 0.5);
-    }
-  }
 
   void _go(int page) {
     if (page < 1 || page > MushafIndex.pageCount) return;
@@ -422,18 +536,7 @@ class _MushafReaderState extends State<MushafReader> {
         _button(Icons.arrow_back, 'رجوع', () => Navigator.pop(context)),
         _button(Icons.bookmark_add_outlined, 'حفظ علامة القراءة',
             _saveBookmark),
-        _button(
-          _digital ? Icons.image_outlined : Icons.text_fields,
-          _digital ? 'صفحة المصحف الملوّنة' : 'النص الرقمي',
-          () {
-            _setZoom(1);
-            setState(() => _digital = !_digital);
-            Settings.setDigitalMushaf(_digital);
-          },
-        ),
-        if (_digital)
-          const FontSizeButton()
-        else
+        if (!Settings.madinahMushaf.value)
           _button(Icons.palette_outlined, 'دليل ألوان التجويد',
               () => showTajweedLegend(context)),
         _button(Icons.dark_mode_outlined, 'المظهر والوضع الليلي',
@@ -474,6 +577,8 @@ class _MushafReaderState extends State<MushafReader> {
       body: SafeArea(
         child: Column(children: [
           if (_bars) _topBar(),
+          if (_bars) const _EditionSwitch(),
+          if (_bars && DailyStore.instance.ready) const _WardProgressBar(),
           Expanded(
             child: GestureDetector(
               // A tap on the page shows or hides the toolbars.
@@ -486,7 +591,6 @@ class _MushafReaderState extends State<MushafReader> {
                     minScale: 1,
                     maxScale: 4,
                     panEnabled: _zoomed,
-                    scaleEnabled: !_digital,
                     onInteractionEnd: (_) => setState(() =>
                         _zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01),
                     child: PageView.builder(
@@ -498,20 +602,28 @@ class _MushafReaderState extends State<MushafReader> {
                   onPageChanged: (i) {
                     _zoom.value = Matrix4.identity();
                     _zoomed = false;
-                    if (i + 1 == _page + 1) DailyStore.instance.markPage(_page);
+                    if (i + 1 == _page + 1 &&
+                        DateTime.now().difference(_pageOpened) >=
+                            const Duration(seconds: 5)) {
+                      DailyStore.instance.markPage(_page);
+                    }
                     setState(() => _page = i + 1);
+                    if (DailyStore.instance.ready) _startPage();
                     Settings.saveMushafPage(i + 1);
                   },
-                  itemBuilder: (context, i) => _digital
-                      ? DigitalMushafPage(
-                          index: widget.index, key: ValueKey(i), page: i + 1)
-                      : TajweedMushafPage(
-                          index: widget.index, key: ValueKey(i), page: i + 1),
+                  itemBuilder: (context, i) {
+                    final edition = _selectedEdition();
+                    return MushafImagePage(
+                        index: widget.index,
+                        edition: edition,
+                        key: ValueKey('${edition.name}-$i'),
+                        page: i + 1);
+                  },
                 ),
                   );
                 }),
                 if (_hide)
-                  _Curtain(key: ValueKey('curtain-$_page-$_digital')),
+                  _Curtain(key: ValueKey('curtain-$_page')),
                 if (_bars)
                   PositionedDirectional(
                     end: 8,
@@ -545,14 +657,6 @@ class _MushafReaderState extends State<MushafReader> {
                 icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
                 label: Text(_hide ? 'إظهار الصفحة' : 'إخفاء للتسميع'),
               ),
-              // The speech bridge is written for Android only.
-              if (Platform.isAndroid)
-                TextButton.icon(
-                  onPressed: () => open(context,
-                      TasmeeScreen(index: widget.index, page: _page)),
-                  icon: const Icon(Icons.mic),
-                  label: const Text('سمّع بصوتك'),
-                ),
             ]),
           if (_bars) ...[
             Row(children: [
@@ -628,6 +732,36 @@ Future<void> showTajweedLegend(BuildContext context) {
   );
 }
 
+/// How much of today's ward has been read, and how much is left.
+class _WardProgressBar extends StatelessWidget {
+  const _WardProgressBar();
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: DailyStore.instance,
+        builder: (context, _) {
+          final store = DailyStore.instance;
+          final left = store.remainingLabel;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(children: [
+              Text(
+                left == null
+                    ? 'أتممت وردك اليوم (${store.sizeLabel}) ✓'
+                    : 'وردك ${store.sizeLabel} • باقي $left',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 4),
+              LinearProgressIndicator(
+                  value: (store.pages.length / store.goal)
+                      .clamp(0.0, 1.0)
+                      .toDouble()),
+            ]),
+          );
+        },
+      );
+}
+
 class _ReaderBar extends StatelessWidget {
   const _ReaderBar({required this.children});
   final List<Widget> children;
@@ -687,27 +821,33 @@ class _CurtainState extends State<_Curtain> {
       );
 }
 
-/// One colour-coded tajweed page, downloaded once then read offline.
-class TajweedMushafPage extends StatefulWidget {
-  const TajweedMushafPage(
-      {super.key, required this.index, required this.page});
+/// One page image of the chosen edition, downloaded once then read offline.
+class MushafImagePage extends StatefulWidget {
+  const MushafImagePage(
+      {super.key,
+      required this.index,
+      required this.page,
+      required this.edition});
   final MushafIndex index;
   final int page;
+  final MushafEdition edition;
   @override
-  State<TajweedMushafPage> createState() => _TajweedMushafPageState();
+  State<MushafImagePage> createState() => _MushafImagePageState();
 }
 
-class _TajweedMushafPageState extends State<TajweedMushafPage> {
+class _MushafImagePageState extends State<MushafImagePage> {
   Future<File>? _file;
   bool? _dark;
 
   void _load(bool dark) {
     _dark = dark;
     final images = MushafImages.instance;
-    _file = images.page(widget.page, dark: dark);
+    _file = images.page(widget.edition, widget.page, dark: dark);
     // Fetch the next page ahead of the swipe; a failure is retried later.
     if (widget.page < MushafImages.pageCount) {
-      images.page(widget.page + 1, dark: dark).then((_) {}, onError: (_) {});
+      images
+          .page(widget.edition, widget.page + 1, dark: dark)
+          .then((_) {}, onError: (_) {});
     }
   }
 
@@ -729,10 +869,14 @@ class _TajweedMushafPageState extends State<TajweedMushafPage> {
                 if (file == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                // The Madinah pages are ink only: recolour it for the night.
+                final madinah = widget.edition == MushafEdition.madinah;
                 return LayoutBuilder(builder: (context, box) {
                   final image = Image.file(file,
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.medium,
+                      color: madinah && dark ? const Color(0xFFECE6D8) : null,
+                      colorBlendMode: BlendMode.srcIn,
                       semanticLabel: 'صفحة المصحف ${widget.page}',
                       errorBuilder: (_, __, ___) => _offline(dark));
                   // In landscape the page fills the width and scrolls.
@@ -740,7 +884,7 @@ class _TajweedMushafPageState extends State<TajweedMushafPage> {
                       ? SingleChildScrollView(
                           child: SizedBox(
                               width: box.maxWidth,
-                              height: box.maxWidth * 2,
+                              height: box.maxWidth * (madinah ? 4 / 3 : 2),
                               child: image))
                       : Center(child: image);
                 });

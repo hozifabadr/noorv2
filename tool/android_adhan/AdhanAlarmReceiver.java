@@ -22,6 +22,10 @@ public final class AdhanAlarmReceiver extends BroadcastReceiver {
                 .putExtra("raw", alarm.optString("raw"))
                 .putExtra("title", alarm.optString("title"))
                 .putExtra("body", alarm.optString("body"));
+        if ("default".equals(alarm.optString("raw"))) {
+            AdhanPlaybackService.showPrayer(context, playback);
+            return;
+        }
         // A recorded reminder never interrupts a sound already playing.
         if (AdhanPlaybackService.isDhikr(playback) && AdhanPlaybackService.isActive()) {
             AdhanPlaybackService.showReminder(context, playback);

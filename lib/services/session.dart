@@ -118,6 +118,9 @@ class PlaybackSession extends ChangeNotifier {
         _speed = (data['s'] as num).toDouble();
         _loop = LoopMode.values[data['l'] as int];
         _hidden = data['h'] as bool;
+        // A queue of ibtihalat streamed by an earlier version: forget it, as
+        // the bundled recordings replaced those links.
+        if (_items.any((t) => t.uri.host == 'archive.org')) _items = const [];
       }
     } catch (error) {
       debugPrint('Resume state: $error');
