@@ -15,6 +15,7 @@ class AdhanVoice {
     // Recordings supplied by the app's owner.
     AdhanVoice('athb', 'أذان بصوت عذب', 'صوت عذب', ''),
     AdhanVoice('athb2', 'أذان بصوت عذب (٢)', 'صوت عذب', ''),
+    AdhanVoice('khattab', 'أذان الشيخ إبراهيم خطاب', 'الشيخ إبراهيم خطاب', ''),
   ];
   static const fajr = AdhanVoice('madinah_fajr', 'أذان الفجر من المدينة', 'المدينة المنورة', 'https://doaatv.com/listen/1009/');
   static Set<String> _assets = {};

@@ -204,6 +204,7 @@ void _android() {
     'abdulbasit',
     'athb',
     'athb2',
+    'khattab',
   ]) {
     final mp3 = File('assets/audio/${id}_adhan.mp3');
     final caf = File('assets/audio/${id}_alert.caf');

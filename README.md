@@ -173,7 +173,7 @@ python tool/prepare_adhan.py naqshbandi "D:/audio/naqshbandi.mp3"
 flutter pub get
 dart run tool/configure_platforms.dart
 ```
-المعرفات: naqshbandi، abdulbasit، athb، athb2.
+المعرفات: naqshbandi، abdulbasit، athb، athb2، khattab.
 تنشئ الأداة ملف MP3 كامل ومقطع CAF قصير. في هذا الإصدار هذه الملفات موجودة
 بالفعل، ولا يلزم تشغيل أداة التحويل. نفّذ أداة إعداد المنصات عند البناء.
 
