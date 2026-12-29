@@ -8,7 +8,6 @@ class Settings {
   static final lastPage = ValueNotifier<int?>(null);
   static final fontSize = ValueNotifier<double>(26);
   static final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
-  static final startupDuaSound = ValueNotifier<bool>(true);
   static final nightMushaf = ValueNotifier<bool>(true);
   /// false: صفحات التجويد الملوّنة، true: مصحف المدينة العادي.
   static final madinahMushaf = ValueNotifier<bool>(false);
@@ -28,7 +27,6 @@ class Settings {
     madinahMushaf.value = _prefs.getBool('madinahMushaf') ??
         _prefs.getBool('digitalMushaf') ??
         false;
-    startupDuaSound.value = _prefs.getBool('startupDuaSound') ?? true;
     favoriteAyahReciter.value = AyahReciter.byId(_prefs.getString('favoriteAyahReciter'));
   }
 
@@ -40,10 +38,10 @@ class Settings {
     favoriteAyahReciter.value = recognized;
   }
 
-  static Future<void> setStartupDuaSound(bool enabled) async {
-    await _prefs.setBool('startupDuaSound', enabled);
-    startupDuaSound.value = enabled;
-  }
+
+  /// True once the app guide has been opened.
+  static bool get guideSeen => _prefs.getBool('guideSeen') ?? false;
+  static Future<void> setGuideSeen() => _prefs.setBool('guideSeen', true);
 
   static Future<void> setThemeMode(ThemeMode mode) async {
     themeMode.value = mode;

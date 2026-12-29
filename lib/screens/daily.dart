@@ -27,6 +27,7 @@ import 'appearance.dart';
 import '../theme/noor_theme.dart';
 import '../theme/noor_wordmark.dart';
 import 'common.dart';
+import 'guide.dart';
 import 'learn.dart';
 import 'quran.dart';
 import 'tafsir.dart';
@@ -99,6 +100,7 @@ class _DailyScreenState extends State<DailyScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
         children: [
+          const GuideButton(),
           AnimatedBuilder(
             animation: prefs,
             builder: (context, _) {
@@ -1401,6 +1403,9 @@ class SettingsScreen extends StatelessWidget {
                   const ReminderScreen(section: NotifySection.location))),
           _tile(context, Icons.dark_mode_outlined, 'المظهر', 'فاتح أو داكن',
               () => showAppearanceSheet(context)),
+          _tile(context, Icons.explore, 'دليل التطبيق',
+              'الأقسام وطريقة تفعيل الإشعارات',
+              () => open(context, const GuideScreen())),
         ]),
       );
 }

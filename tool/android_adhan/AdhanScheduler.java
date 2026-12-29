@@ -25,7 +25,7 @@ final class AdhanScheduler {
     private static final String SALAWAT_AT = "salawatAt";
     private static final String STORE = "noor_native_adhan_v1";
     private static final String KEY = "alarms";
-    private static final long MAX_LATE = 5 * 60 * 1000L;
+    private static final long MAX_LATE = 15 * 60 * 1000L;
 
     private AdhanScheduler() {}
 
@@ -69,7 +69,7 @@ final class AdhanScheduler {
             throw new IllegalArgumentException("Invalid prayer alarm ID");
         }
         String raw = (String)map.get("raw");
-        if (raw == null || (!"default".equals(raw) && (!raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary|athb|athb2)_adhan|dhikr_([123]|jumuah|salawat(_[0-9]+)?))")
+        if (raw == null || (!"default".equals(raw) && (!raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary|athb|athb2)_adhan|dhikr_([123]|jumuah|ward|salawat(_[0-9]+)?))")
                 || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0))) {
             throw new IllegalArgumentException("Missing adhan recording");
         }
@@ -95,18 +95,31 @@ final class AdhanScheduler {
         pi.cancel();
     }
 
+    /** Prayers and salawat are booked like an alarm clock: the phone then
+     * neither delays them while it sleeps nor spaces them out. */
+    private static void book(Context c, long at, PendingIntent pi, boolean onTime) {
+        AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
+        if (onTime) {
+            Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+            PendingIntent show = launch == null ? null : PendingIntent.getActivity(c, 729102,
+                    launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } else {
+            am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+        }
+    }
+
     private static boolean schedule(Context c, JSONObject row) {
         int id = row.optInt("id");
         long at = row.optLong("at");
         if (at <= System.currentTimeMillis() || !canSchedule(c)) return false;
         PendingIntent pi = pending(c, id, row.optString("payload"), PendingIntent.FLAG_UPDATE_CURRENT);
         try {
-            AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
-            if (Build.VERSION.SDK_INT >= 23) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
-            }
+            String raw = row.optString("raw");
+            book(c, at, pi, "default".equals(raw) || raw.endsWith("_adhan")
+                    || raw.startsWith("madinah_fajr") || raw.startsWith("dhikr_salawat"));
             return true;
         } catch (RuntimeException e) {
             pi.cancel();
@@ -134,9 +147,13 @@ final class AdhanScheduler {
         LinkedHashMap<Integer, JSONObject> desired = new LinkedHashMap<>();
         if (canSchedule(c)) {
             if (input != null) for (Object value : input) {
-                JSONObject row = validated(c, value);
-                if (row.optInt("id") != TEST_ID && row.optLong("at") > System.currentTimeMillis()) {
-                    desired.put(row.optInt("id"), row);
+                try {
+                    JSONObject row = validated(c, value);
+                    if (row.optInt("id") != TEST_ID && row.optLong("at") > System.currentTimeMillis()) {
+                        desired.put(row.optInt("id"), row);
+                    }
+                } catch (IllegalArgumentException e) {
+                    Log.e("NoorAdhan", "Skipped alarm", e);
                 }
             }
             JSONObject test = old.get(TEST_ID);
@@ -194,13 +211,7 @@ final class AdhanScheduler {
     private static boolean scheduleSalawat(Context c, long at) {
         if (!canSchedule(c)) return false;
         try {
-            AlarmManager am = (AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
-            PendingIntent pi = salawatPending(c, PendingIntent.FLAG_UPDATE_CURRENT);
-            if (Build.VERSION.SDK_INT >= 23) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
-            }
+            book(c, at, salawatPending(c, PendingIntent.FLAG_UPDATE_CURRENT), true);
             prefs(c).edit().putLong(SALAWAT_AT, at).commit();
             return true;
         } catch (RuntimeException e) {

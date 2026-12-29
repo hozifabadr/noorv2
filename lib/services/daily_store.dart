@@ -136,40 +136,41 @@ class DailyStore extends ChangeNotifier {
             '${adhkarItemsLabel(_itemsLeft(kind)!)} من ${wardAdhkarNames[kind]}',
       ];
 
+  /// The Quran ward is reminded of on its own; the adhkar of the ward are
+  /// named only once the Quran part has been read.
   WardStatus status() {
-    String adhkar(Iterable<String> kinds) =>
-        [for (final k in kinds) wardAdhkarNames[k]].join(' و');
     final chosen = [
       for (final k in wardAdhkarNames.keys)
         if (adhkarChoice.contains(k)) k
     ];
-    final size = '$sizeLabel من القرآن';
-    final all = [size, if (chosen.isNotEmpty) adhkar(chosen)].join('، و');
-    // Only the morning adhkar are overdue by the afternoon.
-    final early = [
-      size,
-      if (chosen.contains('morning')) wardAdhkarNames['morning']!
-    ].join('، و');
-    String? left(List<String> kinds) {
-      final parts = [
-        if (!quranDone) '$remainingLabel من القرآن',
-        for (final k in kinds)
-          if (!done(k)) wardAdhkarNames[k]!,
-      ];
-      return parts.isEmpty ? null : 'بقي من وردك: ${parts.join('، و')}';
-    }
+    String quran(String amount) => '$quranWardText: $amount من القرآن';
+    String? adhkar(Iterable<String> parts) => parts.isEmpty
+        ? null
+        : 'بقي من أذكار وردك: ${parts.join('، و')}';
+    String? left(Iterable<String> kinds) => !quranDone
+        ? quran(pages.isEmpty ? sizeLabel : remainingLabel!)
+        : adhkar([
+            for (final k in kinds)
+              if (!done(k)) wardAdhkarNames[k]!,
+          ]);
 
-    final resume = _resumeParts();
+    // What was stopped in the middle, the Quran first.
+    final resume = !quranDone && pages.isNotEmpty
+        ? quran(remainingLabel!)
+        : adhkar([
+            for (final k in chosen)
+              if (!done(k) && dhikrLeft(k) != null)
+                '${adhkarItemsLabel(_itemsLeft(k)!)} من ${wardAdhkarNames[k]}',
+          ]);
     final at = _prefs.getInt('wardResumeAt');
     return WardStatus(
       date: DateTime.now(),
-      fullText: 'وردك اليوم: $all',
-      afternoonFullText: 'هل قرأت وردك؟ $early',
-      todayText: pages.isEmpty && !chosen.any(done)
-          ? 'وردك اليوم: $all'
-          : left(chosen),
+      fullText: quran(sizeLabel),
+      afternoonFullText: quran(sizeLabel),
+      todayText: left(chosen),
+      // Only the morning adhkar are overdue by the afternoon.
       afternoonText: left([if (chosen.contains('morning')) 'morning']),
-      resumeText: resume.isEmpty ? null : 'بقي لك ${resume.join('، و')}',
+      resumeText: resume,
       resumeAt:
           at == null ? null : DateTime.fromMillisecondsSinceEpoch(at),
     );

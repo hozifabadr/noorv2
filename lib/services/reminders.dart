@@ -83,6 +83,11 @@ class ReminderPlan {
     return adhkarSounds[(day + turn) % adhkarSounds.length];
   }
 
+  /// The Quran ward has a recording of its own; a reminder that only names
+  /// the adhkar of the ward keeps the adhkar voices.
+  static String wardSound(String body, DateTime date, int turn) =>
+      body.startsWith(quranWardText) ? 'dhikr_ward' : dhikrSound(date, turn);
+
   /// The recordings of the five daily salawat, which take turns. A new one is
   /// added here, in configure_platforms.dart and in AdhanScheduler.java.
   static const salawatSounds = ['dhikr_salawat', 'dhikr_salawat_2'];
@@ -198,7 +203,7 @@ class ReminderPlan {
           final morning = isToday ? ward.todayText : ward.fullText;
           if (morning != null) {
             add(9, pref.dailyMinutes, 'وردك اليومي', morning,
-                sound: dhikrSound(day, 0));
+                sound: wardSound(morning, day, 0));
           }
           // Again at Asr (4 pm without a location) if it is still unread.
           final first = tz.TZDateTime(deviceZone, day.year, day.month, day.day,
@@ -212,7 +217,7 @@ class ReminderPlan {
               asr.isAfter(first)) {
             other.add(PlannedReminder(
                 wardId(day, 0), 'لم تكمل وردك بعد', afternoon, asr,
-                sound: dhikrSound(day, 1)));
+                sound: wardSound(afternoon, day, 1)));
           }
           final resume = ward.resumeAt;
           if (isToday && ward.resumeText != null && resume != null) {
@@ -220,7 +225,7 @@ class ReminderPlan {
             if (at.isAfter(instant) && at.day == day.day && at.hour < 23) {
               other.add(PlannedReminder(
                   wardId(day, 1), 'أكمل وردك', ward.resumeText!, at,
-                  sound: dhikrSound(day, 1)));
+                  sound: wardSound(ward.resumeText!, day, 1)));
             }
           }
         }
@@ -327,6 +332,7 @@ class Reminders extends ChangeNotifier {
           if (await _hasAsset(_salawatCaf)) 'salawat.caf',
           for (final sound in ReminderPlan.adhkarSounds) '$sound.caf',
           'dhikr_jumuah.caf',
+          'dhikr_ward.caf',
           for (final sound in ReminderPlan.salawatSounds) '$sound.caf',
           'madinah_fajr_alert.caf',
           ...AdhanVoice.installedVoices.map((v) => v.caf),
@@ -476,6 +482,8 @@ class Reminders extends ChangeNotifier {
           'noor_${dhikr}_v1',
           ReminderPlan.salawatSounds.contains(dhikr)
               ? 'الصلاة على النبي (${ReminderPlan.salawatSounds.indexOf(dhikr) + 1})'
+              : dhikr == 'dhikr_ward'
+              ? 'ورد القرآن'
               : dhikr == 'dhikr_jumuah'
               ? 'تذكير الجمعة'
               : 'التذكيرات (الصوت ${ReminderPlan.adhkarSounds.indexOf(dhikr) + 1})',
@@ -621,58 +629,63 @@ class Reminders extends ChangeNotifier {
       final mustRegister = force || !_registeredOnce || oldExact != exact;
       const salawatId = 729001;
       final existing = await _plugin.pendingNotificationRequests();
-      // On Android the native player gives the recording a stop button and
-      // the media volume, like the adhan.
-      var nativeSalawat = false;
-      if (Platform.isAndroid && _nativeAvailable) {
-        final wanted = pref.enabled && pref.salawat && notificationsAllowed;
-        nativeSalawat = await _native.invokeMethod<bool>('salawat', {
-              'minutes': wanted && exact ? pref.salawatMinutes : 0,
-            }) ==
-            true;
-      }
-      if (pref.enabled &&
-          pref.salawat &&
-          notificationsAllowed &&
-          !nativeSalawat) {
-        // The recording is optional: without it the system sound is used.
-        final voice = await _hasAsset(
-          Platform.isIOS ? _salawatCaf : _salawatMp3,
-        );
-        // A new payload and channel replace the reminder scheduled by older
-        // versions; Android cannot change the sound of an existing channel.
-        final minutes = pref.salawatMinutes;
-        final marker =
-            '${voice ? 'salawat_voice_v1' : 'salawat_default_v1'}_${minutes}_$exact';
-        if (!existing.any((r) => r.id == salawatId && r.payload == marker)) {
-          await _plugin.cancel(salawatId);
-          await _plugin.periodicallyShowWithDuration(
-            salawatId, 'الصلاة على النبي ﷺ', 'صلِّ على محمد ﷺ',
-            Duration(minutes: minutes),
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                voice ? 'noor_salawat_voice_v1' : 'noor_salawat_v1',
-                voice ? 'الصلاة على النبي (بالصوت)' : 'الصلاة على النبي',
-                importance: Importance.high,
-                playSound: true,
-                sound: voice
-                    ? const RawResourceAndroidNotificationSound('salawat')
-                    : null,
-              ),
-              iOS: DarwinNotificationDetails(
-                presentAlert: true,
-                presentSound: true,
-                sound: voice ? 'salawat.caf' : null,
-              ),
-            ),
-            androidScheduleMode: exact
-                ? AndroidScheduleMode.exactAllowWhileIdle
-                : AndroidScheduleMode.inexactAllowWhileIdle,
-            payload: marker,
-          );
+      // Kept apart: a failure here must not stop the other reminders.
+      try {
+        // On Android the native player gives the recording a stop button and
+        // the media volume, like the adhan.
+        var nativeSalawat = false;
+        if (Platform.isAndroid && _nativeAvailable) {
+          final wanted = pref.enabled && pref.salawat && notificationsAllowed;
+          nativeSalawat = await _native.invokeMethod<bool>('salawat', {
+                'minutes': wanted && exact ? pref.salawatMinutes : 0,
+              }) ==
+              true;
         }
-      } else {
-        await _plugin.cancel(salawatId);
+        if (pref.enabled &&
+            pref.salawat &&
+            notificationsAllowed &&
+            !nativeSalawat) {
+          // The recording is optional: without it the system sound is used.
+          final voice = await _hasAsset(
+            Platform.isIOS ? _salawatCaf : _salawatMp3,
+          );
+          // A new payload and channel replace the reminder scheduled by older
+          // versions; Android cannot change the sound of an existing channel.
+          final minutes = pref.salawatMinutes;
+          final marker =
+              '${voice ? 'salawat_voice_v1' : 'salawat_default_v1'}_${minutes}_$exact';
+          if (!existing.any((r) => r.id == salawatId && r.payload == marker)) {
+            await _plugin.cancel(salawatId);
+            await _plugin.periodicallyShowWithDuration(
+              salawatId, 'الصلاة على النبي ﷺ', 'صلِّ على محمد ﷺ',
+              Duration(minutes: minutes),
+              NotificationDetails(
+                android: AndroidNotificationDetails(
+                  voice ? 'noor_salawat_voice_v1' : 'noor_salawat_v1',
+                  voice ? 'الصلاة على النبي (بالصوت)' : 'الصلاة على النبي',
+                  importance: Importance.high,
+                  playSound: true,
+                  sound: voice
+                      ? const RawResourceAndroidNotificationSound('salawat')
+                      : null,
+                ),
+                iOS: DarwinNotificationDetails(
+                  presentAlert: true,
+                  presentSound: true,
+                  sound: voice ? 'salawat.caf' : null,
+                ),
+              ),
+              androidScheduleMode: exact
+                  ? AndroidScheduleMode.exactAllowWhileIdle
+                  : AndroidScheduleMode.inexactAllowWhileIdle,
+              payload: marker,
+            );
+          }
+        } else if (existing.any((r) => r.id == salawatId)) {
+          await _plugin.cancel(salawatId);
+        }
+      } catch (e) {
+        debugPrint('Salawat reminder: $e');
       }
       final before = await _plugin.pendingNotificationRequests();
       final old = {for (final item in before) item.id: item.payload};
@@ -680,9 +693,9 @@ class Reminders extends ChangeNotifier {
           ? ReminderPlan.build(
               pref,
               DateTime.now(),
-              days: Platform.isIOS ? 6 : 30,
+              days: Platform.isIOS ? 6 : 14,
               deviceZone: zone,
-              limit: Platform.isIOS ? 59 : 500,
+              limit: Platform.isIOS ? 59 : 250,
               ward: DailyStore.instance.ready
                   ? DailyStore.instance.status()
                   : null,

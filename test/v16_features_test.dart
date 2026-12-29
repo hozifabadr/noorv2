@@ -14,16 +14,13 @@ import 'package:noor/services/settings.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('يحفظ القارئ المفضل وصوت البداية', () async {
+  test('يحفظ القارئ المفضل', () async {
     SharedPreferences.setMockInitialValues({});
     await Settings.init();
     expect(Settings.favoriteAyahReciter.value.id, AyahReciter.defaultId);
-    expect(Settings.startupDuaSound.value, isTrue);
     await Settings.setFavoriteAyahReciter(AyahReciter.byId('minshawy'));
-    await Settings.setStartupDuaSound(false);
     await Settings.init();
     expect(Settings.favoriteAyahReciter.value.id, 'minshawy');
-    expect(Settings.startupDuaSound.value, isFalse);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('favoriteAyahReciter', 'unknown');
     await Settings.init();
@@ -122,10 +119,6 @@ void main() {
       isTrue,
     );
     expect(bukhari.search('١').first.numbers, contains('1'));
-    expect(
-      (await rootBundle.load('assets/audio/startup_dua.mp3')).lengthInBytes,
-      greaterThan(30000),
-    );
     expect(normalizeHadithSearch('الأَعْمَالُ ١٢٣'), 'الاعمال 123');
   });
 }

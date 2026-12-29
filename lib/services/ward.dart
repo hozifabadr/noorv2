@@ -4,6 +4,9 @@ library;
 
 const pagesPerRub = 2.5;
 
+/// How every reminder of the Quran ward begins; it has its own recording.
+const quranWardText = 'بقي من وردك اليومي';
+
 String _digits(int value) => '$value'
     .split('')
     .map((d) => '٠١٢٣٤٥٦٧٨٩'[int.parse(d)])

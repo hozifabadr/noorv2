@@ -1,12 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:just_audio/just_audio.dart';
 
 import 'home.dart';
-import '../services/settings.dart';
-import '../services/reminders.dart';
 import '../theme/noor_wordmark.dart';
 
 const startupDua =
@@ -25,12 +21,7 @@ class _NoorSplashState extends State<NoorSplash>
   final String _dua = DateTime.now().millisecondsSinceEpoch % 2 == 0 ? startupDua : 'اللَّهُمَّ اجْعَلِ الْقُرْآنَ رَبِيعَ قُلُوبِنَا وَنُورَ صُدُورِنَا';
   bool _started = false;
   bool _leaving = false;
-  bool _visualDone = false;
-  bool _audioDone = false;
-  bool _speaking = false;
-  AudioPlayer? _voice;
-  Timer? _deadline;
-  Timer? _minimum;
+  Timer? _timer;
 
   @override
   void initState() {
@@ -52,69 +43,14 @@ class _NoorSplashState extends State<NoorSplash>
     } else {
       _animation.forward();
     }
-    // Keep the words visible long enough to read even on a silent launch.
-    _minimum = Timer(const Duration(seconds: 4), () {
-      _visualDone = true;
-      _tryFinish();
-    });
-    _deadline = Timer(const Duration(seconds: 16), _finish);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _leaving) return;
-      if (Settings.startupDuaSound.value) {
-        unawaited(_playDua());
-      } else {
-        _audioDone = true;
-        _tryFinish();
-      }
-    });
-  }
-
-  Future<void> _playDua() async {
-    try {
-      // Opening the app via an ongoing prayer notification must not take
-      // audio focus away from the adhan to play the greeting.
-      if (await Reminders.instance.isNativeAdhanPlaying() ||
-          !mounted ||
-          _leaving)
-        return;
-      final player = AudioPlayer();
-      _voice = player;
-      final asset = _dua == startupDua ? 'assets/audio/startup_dua_human.mp3' : 'assets/audio/startup_quran_human.mp3';
-      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      if (!manifest.listAssets().contains(asset)) return;
-      final length = await player.setAsset(asset);
-      if (!mounted || _leaving || !identical(_voice, player)) return;
-      // Let the whole recording be heard before the screen moves on.
-      _deadline?.cancel();
-      _deadline =
-          Timer((length ?? const Duration(seconds: 30)) +
-              const Duration(seconds: 3), _finish);
-      setState(() => _speaking = true);
-      await player.play();
-    } catch (e) {
-      debugPrint('Startup dua: $e');
-    } finally {
-      _audioDone = true;
-      if (mounted) setState(() => _speaking = false);
-      _tryFinish();
-    }
-  }
-
-  /// Silences the greeting; [_playDua] then moves on to the app.
-  void _stopVoice() => unawaited(_voice?.stop());
-
-  void _tryFinish() {
-    if (_visualDone && _audioDone) _finish();
+    // Long enough to read the words.
+    _timer = Timer(const Duration(seconds: 4), _finish);
   }
 
   void _finish() {
     if (!mounted || _leaving) return;
     _leaving = true;
-    _minimum?.cancel();
-    _deadline?.cancel();
-    final player = _voice;
-    _voice = null;
-    if (player != null) unawaited(player.dispose());
+    _timer?.cancel();
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         pageBuilder: (_, __, ___) => const HomeScreen(),
@@ -129,7 +65,7 @@ class _NoorSplashState extends State<NoorSplash>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // The greeting is for a fresh foreground launch, not background audio.
+    // Leaving the app skips the greeting screen.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _finish();
@@ -139,11 +75,7 @@ class _NoorSplashState extends State<NoorSplash>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _minimum?.cancel();
-    _deadline?.cancel();
-    final player = _voice;
-    _voice = null;
-    if (player != null) unawaited(player.dispose());
+    _timer?.cancel();
     _animation.dispose();
     super.dispose();
   }
@@ -216,16 +148,6 @@ class _NoorSplashState extends State<NoorSplash>
                       spacing: 12,
                       runSpacing: 8,
                       children: [
-                        if (_speaking)
-                          OutlinedButton.icon(
-                            onPressed: _stopVoice,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: gold,
-                              side: const BorderSide(color: gold),
-                            ),
-                            icon: const Icon(Icons.volume_off),
-                            label: const Text('إيقاف الصوت'),
-                          ),
                         TextButton.icon(
                           onPressed: _finish,
                           style: TextButton.styleFrom(foregroundColor: gold),

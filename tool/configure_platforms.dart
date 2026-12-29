@@ -29,6 +29,7 @@ void _android() {
     'VIBRATE',
     'RECEIVE_BOOT_COMPLETED',
     'SCHEDULE_EXACT_ALARM',
+    'USE_EXACT_ALARM',
     'ACCESS_COARSE_LOCATION',
     'ACCESS_FINE_LOCATION',
   ]) {
@@ -220,7 +221,7 @@ void _android() {
     rawNames.add('salawat');
   }
   // Recorded voices of the adhkar reminders.
-  for (final name in ['dhikr_1', 'dhikr_2', 'dhikr_3', 'dhikr_jumuah', 'dhikr_salawat',
+  for (final name in ['dhikr_1', 'dhikr_2', 'dhikr_3', 'dhikr_jumuah', 'dhikr_ward', 'dhikr_salawat',
       'dhikr_salawat_2']) {
     File('assets/audio/$name.mp3').copySync('${resources.path}/$name.mp3');
     rawNames.add(name);
