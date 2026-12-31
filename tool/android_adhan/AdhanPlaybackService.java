@@ -81,6 +81,13 @@ public final class AdhanPlaybackService extends Service {
         return manager != null && manager.getMode() > AudioManager.MODE_NORMAL;
     }
 
+    /** In a call, or with the phone on silent or vibrate, nothing sounds. */
+    static boolean mustBeQuiet(Context c) {
+        AudioManager manager = (AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
+        return inCall(c) || (manager != null
+                && manager.getRingerMode() != AudioManager.RINGER_MODE_NORMAL);
+    }
+
     /** A silent notification that stays after the recording has finished. */
     static void showReminder(Context c, Intent request) {
         if (!notificationsAllowed(c)) return;
@@ -174,9 +181,9 @@ public final class AdhanPlaybackService extends Service {
                 .setSmallIcon(icon(this))
                 .setContentTitle(request.getStringExtra("title"))
                 .setContentText(dhikr ? request.getStringExtra("body")
-                        : "الأذان يعمل الآن • اضغط إيقاف الأذان لإيقافه")
+                        : "الأذان يعمل الآن • اخفض الصوت أو اضغط إيقاف الأذان")
                 .setStyle(new Notification.BigTextStyle().bigText(dhikr ? request.getStringExtra("body")
-                        : "الأذان يعمل الآن. لإيقاف الصوت اضغط الزر الموجود بالأسفل."))
+                        : "الأذان يعمل الآن. لإيقافه اضغط زر خفض الصوت في الهاتف أو الزر الموجود بالأسفل."))
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
@@ -201,8 +208,8 @@ public final class AdhanPlaybackService extends Service {
      * This is the system notification fallback, not the controllable player. */
     static void fallback(Context c, Intent request) {
         if (!notificationsAllowed(c)) return;
-        // Nothing may sound over a call.
-        if (inCall(c)) { showReminder(c, request); return; }
+        // Nothing may sound over a call or on a silenced phone.
+        if (mustBeQuiet(c)) { showReminder(c, request); return; }
         int raw = soundResource(c, request);
         if (raw == 0) return;
         Uri sound = Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + c.getPackageName() + "/" + raw);
@@ -255,8 +262,8 @@ public final class AdhanPlaybackService extends Service {
             int raw = downloaded ? 0 : soundResource(this, request);
             if (!downloaded && raw == 0) throw new IllegalStateException("Missing adhan asset");
             audio = (AudioManager)getSystemService(AUDIO_SERVICE);
-            // During a call the adhan and the reminders are a silent notification.
-            if (inCall(this)) { silence(request); return START_NOT_STICKY; }
+            // In a call or on a silenced phone they are a silent notification.
+            if (mustBeQuiet(this)) { silence(request); return START_NOT_STICKY; }
             // The short salawat only lowers a running recitation.
             if (!requestFocus(isSalawat(request)
                     ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
@@ -306,12 +313,54 @@ public final class AdhanPlaybackService extends Service {
                 return true;
             });
             current.prepareAsync();
+            // The interval salawat lasts two seconds: nothing to stop.
+            if (!isSalawat(request)) watchVolume();
         } catch (Exception error) {
             Log.e("NoorAdhan", "Adhan playback", error);
             fallback(this, request);
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    // One press of "volume down", or turning the phone to silent or vibrate,
+    // stops the sound. The keys may move any of these streams.
+    private static final int[] STREAMS = {AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION,
+            AudioManager.STREAM_ALARM};
+    private final int[] volumes = new int[STREAMS.length];
+    private int ringer;
+
+    private final Runnable volumeCheck = new Runnable() {
+        @Override public void run() {
+            if (player == null || playing == null || audio == null) return;
+            if (turnedDown()) {
+                silence(playing);
+                return;
+            }
+            handler.postDelayed(this, 300);
+        }
+    };
+
+    /** Compares with the last look, so raising and then lowering counts too. */
+    private boolean turnedDown() {
+        boolean down = false;
+        for (int i = 0; i < STREAMS.length; i++) {
+            int now = audio.getStreamVolume(STREAMS[i]);
+            if (now < volumes[i]) down = true;
+            volumes[i] = now;
+        }
+        int mode = audio.getRingerMode();
+        if (mode < ringer) down = true;
+        ringer = mode;
+        return down;
+    }
+
+    private void watchVolume() {
+        handler.removeCallbacks(volumeCheck);
+        for (int i = 0; i < STREAMS.length; i++) volumes[i] = audio.getStreamVolume(STREAMS[i]);
+        ringer = audio.getRingerMode();
+        handler.postDelayed(volumeCheck, 300);
     }
 
     private void silence(Intent request) {
@@ -368,6 +417,7 @@ public final class AdhanPlaybackService extends Service {
 
     private void releasePlayer() {
         handler.removeCallbacks(callCheck);
+        handler.removeCallbacks(volumeCheck);
         MediaPlayer old = player;
         player = null;
         prepared = false;
