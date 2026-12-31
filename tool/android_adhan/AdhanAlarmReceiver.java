@@ -20,6 +20,7 @@ public final class AdhanAlarmReceiver extends BroadcastReceiver {
         Intent playback = new Intent(context, AdhanPlaybackService.class)
                 .putExtra("id", alarm.optInt("id"))
                 .putExtra("raw", alarm.optString("raw"))
+                .putExtra("file", alarm.optString("file"))
                 .putExtra("title", alarm.optString("title"))
                 .putExtra("body", alarm.optString("body"));
         if ("default".equals(alarm.optString("raw"))) {

@@ -132,7 +132,7 @@ class _ListenScreenState extends State<ListenScreen> {
           );
         },
       ),
-      PartReciters(reciters: _reciters),
+      const PartReciters(),
       const DevotionalArtists(),
       ]),
     ));

@@ -7,7 +7,6 @@ import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../services/adhan.dart';
 import 'listen.dart';
@@ -869,6 +868,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
   final prefs = PrayerPreferences.instance;
   final reminders = Reminders.instance;
   bool busy = false;
+  String? _fetching;
 
   Future<void> _run(
     Future<void> Function() action, {
@@ -945,42 +945,61 @@ class _ReminderScreenState extends State<ReminderScreen> {
     onTap: busy ? null : () => _time(key, minutes),
   );
 
+  /// Downloads a voice if it is not on the phone yet, then selects it.
+  Future<void> _chooseVoice(AdhanVoice voice) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!voice.installed) {
+      try {
+        setState(() => _fetching = voice.id);
+        await voice.download();
+      } catch (_) {
+        messenger.showSnackBar(const SnackBar(
+            content: Text('تعذر تحميل الأذان. تأكد من الإنترنت وحاول مرة أخرى.')));
+      } finally {
+        if (mounted) setState(() => _fetching = null);
+      }
+    }
+    if (mounted && voice.installed) {
+      await _run(() => prefs.setAdhanVoice(voice.id));
+    }
+  }
+
   Future<void> _previewAdhan(AdhanVoice voice) async {
     try {
-      if (!voice.hasMp3) {
-        final opened = await launchUrl(
-          Uri.parse(voice.source),
-          mode: LaunchMode.externalApplication,
-        );
-        if (!opened) throw StateError('تعذر فتح مصدر الصوت');
-        return;
-      }
       await reminders.requestMediaPermissionOnce();
+      final tag = MediaItem(
+        id: 'adhan-${voice.id}',
+        title: voice.name,
+        artist: voice.artist,
+        album: 'نُور',
+      );
+      final file = voice.file;
       await QuranAudio.player.setAudioSource(
-        AudioSource.asset(
-          voice.mp3,
-          tag: MediaItem(
-            id: 'adhan-${voice.id}',
-            title: voice.name,
-            artist: voice.artist,
-            album: 'نُور',
-          ),
-        ),
+        voice.bundled
+            ? AudioSource.asset(voice.mp3, tag: tag)
+            : AudioSource.uri(file == null ? voice.url : Uri.file(file.path),
+                tag: tag),
       );
       await QuranAudio.handler.play();
     } catch (_) {
       if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر تشغيل الأذان أو فتح المصدر')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تعذر تشغيل الأذان. تأكد من الإنترنت.')));
     }
   }
 
   Widget _voiceTile(AdhanVoice voice, {bool fajr = false}) {
     final selected = AdhanVoice.selected(prefs.adhanVoiceId).id == voice.id;
+    final fetching = _fetching == voice.id;
     return ListTile(
       leading: fajr
           ? const Icon(Icons.dark_mode_outlined)
+          : fetching
+          ? const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
           : voice.installed
           ? Icon(
               selected
@@ -992,12 +1011,14 @@ class _ReminderScreenState extends State<ReminderScreen> {
       subtitle: Text(
         fajr
             ? 'صوت الفجر المخصص'
+            : fetching
+            ? 'جارٍ التحميل…'
             : voice.installed
             ? (selected ? 'صوت التنبيه المحدد' : 'متاح بدون إنترنت')
-            : 'استماع من المصدر • يلزم ملف الصوت لتعيينه للتنبيهات',
+            : 'اضغط للتحميل مرة واحدة واختياره',
       ),
-      onTap: !fajr && voice.installed && !busy
-          ? () => _run(() => prefs.setAdhanVoice(voice.id))
+      onTap: !fajr && !busy && _fetching == null
+          ? () => _chooseVoice(voice)
           : null,
       trailing: StreamBuilder<PlayerState>(
         stream: QuranAudio.player.playerStateStream,
@@ -1010,18 +1031,8 @@ class _ReminderScreenState extends State<ReminderScreen> {
               QuranAudio.player.playing &&
               QuranAudio.player.processingState != ProcessingState.completed;
           return IconButton(
-            tooltip: playing
-                ? 'إيقاف'
-                : voice.hasMp3
-                ? 'استمع'
-                : 'فتح مصدر التسجيل',
-            icon: Icon(
-              playing
-                  ? Icons.stop
-                  : voice.hasMp3
-                  ? Icons.play_arrow
-                  : Icons.open_in_new,
-            ),
+            tooltip: playing ? 'إيقاف' : 'استمع',
+            icon: Icon(playing ? Icons.stop : Icons.play_arrow),
             onPressed: playing ? QuranAudio.stop : () => _previewAdhan(voice),
           );
         },

@@ -43,6 +43,7 @@ class PlannedReminder {
     'body': body,
     // 'default': a prayer without the adhan, silent during a call.
     'raw': voice?.rawName ?? sound ?? 'default',
+    if (voice?.file != null) 'file': voice!.file!.path,
     'payload': payload(true),
   };
 
@@ -335,7 +336,8 @@ class Reminders extends ChangeNotifier {
           'dhikr_ward.caf',
           for (final sound in ReminderPlan.salawatSounds) '$sound.caf',
           'madinah_fajr_alert.caf',
-          ...AdhanVoice.installedVoices.map((v) => v.caf),
+          for (final v in AdhanVoice.installedVoices)
+            if (v.bundled) v.caf,
         ]) {
           final data = await rootBundle.load('assets/audio/$name');
           await File('${dir.path}/$name').writeAsBytes(
@@ -395,9 +397,9 @@ class Reminders extends ChangeNotifier {
       if (!exact || !_nativeAvailable) {
         try {
           final channels = await android.getNotificationChannels() ?? [];
-          final selected = AdhanVoice.selected(
+          final selected = _builtIn(AdhanVoice.selected(
             PrayerPreferences.instance.adhanVoiceId,
-          );
+          ))!;
           final ids = {
             'noor_adhan_${selected.id}_v3',
             'noor_adhan_${AdhanVoice.fajr.id}_v3',
@@ -472,8 +474,13 @@ class Reminders extends ChangeNotifier {
     return _queue;
   }
 
+  /// A notification of the plugin can only sound a recording inside the app:
+  /// a downloaded adhan is heard from the native player, and here as Madinah.
+  static AdhanVoice? _builtIn(AdhanVoice? voice) =>
+      voice == null || voice.bundled ? voice : AdhanVoice.voices.first;
+
   NotificationDetails _details(PlannedReminder item) {
-    final voice = item.voice;
+    final voice = _builtIn(item.voice);
     final dhikr = item.sound;
     if (dhikr != null) {
       // Android fixes the sound per channel, so each recording has its own.
@@ -542,7 +549,7 @@ class Reminders extends ChangeNotifier {
   }
 
   Future<void> _schedule(PlannedReminder item) async {
-    final voice = item.voice;
+    final voice = _builtIn(item.voice);
     if (Platform.isAndroid &&
         voice != null &&
         !_createdChannels.contains(voice.id)) {

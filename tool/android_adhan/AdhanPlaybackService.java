@@ -21,6 +21,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
+import java.io.File;
+import java.io.FileInputStream;
 
 /** Foreground playback is independent of the notification's sound and the
  * Flutter Activity. Expanding the notification shade never stops this player. */
@@ -60,6 +62,17 @@ public final class AdhanPlaybackService extends Service {
 
     private static boolean isSalawat(Intent request) {
         return "salawat".equals(request.getStringExtra("raw"));
+    }
+
+    /** The recording inside the app. An adhan whose download is missing is
+     * heard as the Madinah adhan, never as silence. */
+    private static int soundResource(Context c, Intent request) {
+        String raw = request.getStringExtra("raw");
+        int id = c.getResources().getIdentifier(raw, "raw", c.getPackageName());
+        if (id == 0 && raw != null && raw.endsWith("_adhan")) {
+            id = c.getResources().getIdentifier("madinah_adhan", "raw", c.getPackageName());
+        }
+        return id;
     }
 
     /** Ringing, in a phone call or in an internet call. Needs no permission. */
@@ -190,11 +203,11 @@ public final class AdhanPlaybackService extends Service {
         if (!notificationsAllowed(c)) return;
         // Nothing may sound over a call.
         if (inCall(c)) { showReminder(c, request); return; }
-        int raw = c.getResources().getIdentifier(request.getStringExtra("raw"), "raw", c.getPackageName());
+        int raw = soundResource(c, request);
         if (raw == 0) return;
         Uri sound = Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + c.getPackageName() + "/" + raw);
         // Separate channel per recording; notification channel sounds are immutable.
-        String channel = FALLBACK_CHANNEL + "_" + request.getStringExtra("raw");
+        String channel = FALLBACK_CHANNEL + "_" + c.getResources().getResourceEntryName(raw);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel n = new NotificationChannel(channel, isDhikr(request) ? "تنبيه الأذكار الاحتياطي" : "تنبيه الصلاة الاحتياطي", NotificationManager.IMPORTANCE_HIGH);
             n.setSound(sound, FALLBACK_ATTRIBUTES);
@@ -236,8 +249,11 @@ public final class AdhanPlaybackService extends Service {
             }
             foreground = true;
             if (!notificationsAllowed(this)) { stopSelf(); return START_NOT_STICKY; }
-            int raw = getResources().getIdentifier(request.getStringExtra("raw"), "raw", getPackageName());
-            if (raw == 0) throw new IllegalStateException("Missing adhan asset");
+            String path = request.getStringExtra("file");
+            File file = path == null || path.isEmpty() ? null : new File(path);
+            boolean downloaded = file != null && file.isFile();
+            int raw = downloaded ? 0 : soundResource(this, request);
+            if (!downloaded && raw == 0) throw new IllegalStateException("Missing adhan asset");
             audio = (AudioManager)getSystemService(AUDIO_SERVICE);
             // During a call the adhan and the reminders are a silent notification.
             if (inCall(this)) { silence(request); return START_NOT_STICKY; }
@@ -261,9 +277,15 @@ public final class AdhanPlaybackService extends Service {
             current.setAudioAttributes(ATTRIBUTES);
             current.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             current.setLooping(false);
-            try (AssetFileDescriptor afd = getResources().openRawResourceFd(raw)) {
-                if (afd == null) throw new IllegalStateException("Adhan resource could not be opened");
-                current.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            if (downloaded) {
+                try (FileInputStream in = new FileInputStream(file)) {
+                    current.setDataSource(in.getFD());
+                }
+            } else {
+                try (AssetFileDescriptor afd = getResources().openRawResourceFd(raw)) {
+                    if (afd == null) throw new IllegalStateException("Adhan resource could not be opened");
+                    current.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                }
             }
             current.setOnPreparedListener(mp -> {
                 if (player != mp) return;

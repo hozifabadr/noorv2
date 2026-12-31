@@ -199,22 +199,6 @@ void _android() {
   File('assets/audio/madinah_fajr.mp3')
       .copySync('${resources.path}/madinah_fajr.mp3');
   final rawNames = <String>['madinah_adhan', 'madinah_fajr'];
-  for (final id in [
-    'naqshbandi',
-    'abdulbasit',
-    'athb',
-    'athb2',
-    'khattab',
-  ]) {
-    final mp3 = File('assets/audio/${id}_adhan.mp3');
-    final caf = File('assets/audio/${id}_alert.caf');
-    if (mp3.existsSync() && caf.existsSync()) {
-      mp3.copySync('${resources.path}/${id}_adhan.mp3');
-      rawNames.add('${id}_adhan');
-    } else {
-      throw StateError('Missing offline adhan assets for $id');
-    }
-  }
   // Optional recorded voice for the salawat reminder.
   final salawat = File('assets/audio/salawat.mp3');
   if (salawat.existsSync()) {

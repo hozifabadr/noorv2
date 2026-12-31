@@ -40,6 +40,12 @@ Future<void> main() async {
   await PlaybackSession.instance.init();
   await Reminders.instance.init();
   if (PrayerPreferences.instance.enabled) Reminders.instance.refresh();
+  unawaited(AdhanVoice.restore(PrayerPreferences.instance.adhanVoiceId)
+      .then((arrived) {
+    if (arrived && PrayerPreferences.instance.enabled) {
+      Reminders.instance.refresh();
+    }
+  }));
   // Rewrite the ward reminders with what is left, shortly after reading.
   Timer? wardTimer;
   DailyStore.instance.wardChanged.addListener(() {

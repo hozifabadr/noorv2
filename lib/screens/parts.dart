@@ -10,10 +10,11 @@ import '../services/parts.dart';
 import 'common.dart';
 import 'listen.dart';
 
-/// Choose a sheikh for ajza and quarters, laid out like the surah list.
+/// Choose a sheikh for ajza and quarters, laid out like the surah list. Only
+/// the recordings with a file per ayah are offered here: they need no
+/// published ayah times, which are missing or wrong for some sheikhs.
 class PartReciters extends StatefulWidget {
-  const PartReciters({super.key, required this.reciters});
-  final Future<List<Reciter>> reciters;
+  const PartReciters({super.key});
 
   @override
   State<PartReciters> createState() => _PartRecitersState();
@@ -23,40 +24,17 @@ class _PartRecitersState extends State<PartReciters>
     with AutomaticKeepAliveClientMixin {
   RecitationType _type = RecitationType.murattal;
   String _query = '';
-  List<PartReciter> _timed = const [];
-  bool _loading = true;
-  bool _failed = false;
 
   @override
   bool get wantKeepAlive => true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
-    try {
-      final timed = await PartAudio.timed(await widget.reciters);
-      if (mounted) setState(() => _timed = timed);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final query = normalizeArabic(_query);
     final groups = <String, List<PartReciter>>{};
-    for (final r in [...PartAudio.ayahReciters, ..._timed]) {
+    final all = PartAudio.ayahReciters;
+    for (final r in all) {
       if (r.type != _type || !normalizeArabic(r.name).contains(query)) continue;
       groups.putIfAbsent(r.name, () => []).add(r);
     }
@@ -71,6 +49,7 @@ class _PartRecitersState extends State<PartReciters>
         child: SegmentedButton<RecitationType>(
           segments: [
             for (final type in RecitationType.values)
+              if (all.any((r) => r.type == type))
               ButtonSegment(value: type, label: Text(type.label)),
           ],
           showSelectedIcon: false,
@@ -89,14 +68,6 @@ class _PartRecitersState extends State<PartReciters>
           onChanged: (v) => setState(() => _query = v.trim()),
         ),
       ),
-      if (_loading) const LinearProgressIndicator(),
-      if (_failed)
-        ListTile(
-          leading: const Icon(Icons.wifi_off),
-          title: const Text('اتصل بالإنترنت لعرض باقي المشايخ'),
-          trailing:
-              TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
-        ),
       Expanded(
         child: names.isEmpty
             ? const Center(child: Text('لا توجد تلاوات بهذا الاسم في هذا القسم'))

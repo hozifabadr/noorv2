@@ -25,7 +25,7 @@ void main() {
   test('جدولة جميع الصلوات القادمة بأوقات صحيحة وأصوات محلية ومعرفات ثابتة', () async {
     final p = PrayerPreferences.instance;
     await p.setPlace(PrayerPlace.cities[0]);
-    await p.setAdhanVoice('naqshbandi');
+    await p.setAdhanVoice('madinah');
     final zone = tz.getLocation('Africa/Cairo');
     final now = tz.TZDateTime(zone, 2026, 12, 22, 0, 0);
     final plan = ReminderPlan.build(p, now, days: 6, deviceZone: zone, limit: 60);
@@ -38,7 +38,7 @@ void main() {
     expect(first.title, contains('الفجر'));
     expect(first.voice?.id, 'madinah_fajr');
     expect(first.at, p.times(now)['الفجر']);
-    expect(prayers[1].voice?.id, 'naqshbandi');
+    expect(prayers[1].voice?.id, 'madinah');
     expect(prayers.every((e) => e.voice!.installed), isTrue);
 
     final later = ReminderPlan.build(p, now.add(const Duration(hours: 1)),

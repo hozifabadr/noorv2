@@ -9,8 +9,11 @@ void main() {
 
   test('أصوات الأذان كلها موجودة فعليًا', () async {
     await AdhanVoice.init();
-    expect(AdhanVoice.installedVoices.length, 6);
     for (final voice in [...AdhanVoice.voices, AdhanVoice.fajr]) {
+      if (!voice.bundled) {
+        expect(voice.url.scheme, 'https');
+        continue;
+      }
       expect(voice.installed, isTrue);
       expect((await rootBundle.load(voice.mp3)).lengthInBytes, greaterThan(10000));
       expect((await rootBundle.load('assets/audio/${voice.caf}')).lengthInBytes, greaterThan(10000));

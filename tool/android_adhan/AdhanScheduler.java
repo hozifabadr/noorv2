@@ -9,6 +9,7 @@ import android.os.Build;
 import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,8 +70,11 @@ final class AdhanScheduler {
             throw new IllegalArgumentException("Invalid prayer alarm ID");
         }
         String raw = (String)map.get("raw");
+        // A downloaded adhan comes with the path of its file.
+        String file = map.get("file") instanceof String ? (String)map.get("file") : "";
+        boolean downloaded = !file.isEmpty() && new File(file).isFile();
         if (raw == null || (!"default".equals(raw) && (!raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary|athb|athb2|khattab)_adhan|dhikr_([123]|jumuah|ward|salawat(_[0-9]+)?))")
-                || c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0))) {
+                || (!downloaded && c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0)))) {
             throw new IllegalArgumentException("Missing adhan recording");
         }
         String title = (String)map.get("title");
@@ -78,7 +82,8 @@ final class AdhanScheduler {
         String payload = (String)map.get("payload");
         if (title == null || body == null || payload == null) throw new IllegalArgumentException("Invalid alarm metadata");
         return new JSONObject().put("id", id).put("at", at).put("raw", raw)
-                .put("title", title).put("body", body).put("payload", payload);
+                .put("title", title).put("body", body).put("payload", payload)
+                .put("file", file);
     }
 
     private static PendingIntent pending(Context c, int id, String payload, int flags) {
