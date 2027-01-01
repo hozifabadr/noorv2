@@ -350,6 +350,11 @@ class _MushafReaderState extends State<MushafReader>
   bool _zoomed = false;
   Size _pageSize = Size.zero;
 
+  // How the current touch began, to tell a page turn from moving the page.
+  bool _atLeftEdge = false;
+  bool _atRightEdge = false;
+  int _fingers = 0;
+
   // A page counts for the ward once it has been open long enough to be read:
   // after 30 seconds, or after 5 if the reader turns on to the next one.
   Timer? _readTimer;
@@ -430,6 +435,40 @@ class _MushafReaderState extends State<MushafReader>
   /// +1 makes the page bigger, -1 smaller.
   void _resize(int step) =>
       _setZoom(_zoom.value.getMaxScaleOnAxis() + step * 0.5);
+
+  void _touchStart(ScaleStartDetails details) {
+    final x = _zoom.value.getTranslation().x;
+    final s = _zoom.value.getMaxScaleOnAxis();
+    _atLeftEdge = x >= -2;
+    _atRightEdge = x <= _pageSize.width * (1 - s) + 2;
+    _fingers = details.pointerCount;
+  }
+
+  /// A zoomed page turns with a sideways swipe that begins at its edge, in the
+  /// same direction as an unzoomed one.
+  void _touchEnd(ScaleEndDetails details) {
+    final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
+    final speed = details.velocity.pixelsPerSecond;
+    final sideways =
+        _fingers == 1 && speed.dx.abs() > 250 && speed.dx.abs() > speed.dy.abs();
+    final wasZoomed = _zoomed;
+    setState(() => _zoomed = zoomed);
+    if (!wasZoomed || !zoomed || !sideways) return;
+    if (speed.dx > 0 && _atLeftEdge) _go(_page + 1);
+    if (speed.dx < 0 && _atRightEdge) _go(_page - 1);
+  }
+
+  /// A new page keeps the size and opens at its top right, where it starts.
+  void _keepZoom() {
+    final s = _zoom.value.getMaxScaleOnAxis();
+    if (s <= 1.01) {
+      _zoom.value = Matrix4.identity();
+      _zoomed = false;
+      return;
+    }
+    _zoom.value = Matrix4.diagonal3Values(s, s, 1)
+      ..setTranslationRaw(_pageSize.width * (1 - s), 0, 0);
+  }
 
   void _go(int page) {
     if (page < 1 || page > MushafIndex.pageCount) return;
@@ -606,17 +645,21 @@ class _MushafReaderState extends State<MushafReader>
                     minScale: 1,
                     maxScale: 4,
                     panEnabled: _zoomed,
-                    onInteractionEnd: (_) => setState(() =>
-                        _zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01),
+                    onInteractionStart: _touchStart,
+                    onInteractionUpdate: (details) {
+                      if (details.pointerCount > _fingers) {
+                        _fingers = details.pointerCount;
+                      }
+                    },
+                    onInteractionEnd: _touchEnd,
                     child: PageView.builder(
                   controller: _controller,
-                  // While zoomed, dragging moves the page instead of turning it.
+                  // While zoomed, dragging moves the page; _touchEnd turns it.
                   physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
                   // الاتجاه موروث من لغة التطبيق: الصفحات من اليمين لليسار.
                   itemCount: MushafIndex.pageCount,
                   onPageChanged: (i) {
-                    _zoom.value = Matrix4.identity();
-                    _zoomed = false;
+                    _keepZoom();
                     if (i + 1 == _page + 1 &&
                         DateTime.now().difference(_pageOpened) >=
                             const Duration(seconds: 5)) {
@@ -639,6 +682,32 @@ class _MushafReaderState extends State<MushafReader>
                 ),
                   );
                 }),
+                if (_zoomed) ...[
+                  Positioned(
+                    left: 4,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: IconButton.filledTonal(
+                        tooltip: 'الصفحة التالية',
+                        icon: const Icon(Icons.keyboard_double_arrow_left),
+                        onPressed: () => _go(_page + 1),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 4,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: IconButton.filledTonal(
+                        tooltip: 'الصفحة السابقة',
+                        icon: const Icon(Icons.keyboard_double_arrow_right),
+                        onPressed: () => _go(_page - 1),
+                      ),
+                    ),
+                  ),
+                ],
                 if (_bars)
                   PositionedDirectional(
                     end: 8,
