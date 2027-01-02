@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'prayer.dart';
 import 'adhan.dart';
 import 'daily_store.dart';
+import 'downloads.dart';
 import 'ward.dart';
 
 // Android cancels the current notification in its native action receiver.
@@ -25,12 +27,16 @@ class PlannedReminder {
     this.prayer = false,
     this.voice,
     this.sound,
+    this.file,
   });
   final int id;
   final String title, body;
   final tz.TZDateTime at;
   final bool prayer;
   final AdhanVoice? voice;
+
+  /// A downloaded recording of [sound].
+  final File? file;
 
   /// Recorded voice: `dhikr_jumuah` or one of
   /// [ReminderPlan.adhkarSounds] and [ReminderPlan.salawatSounds].
@@ -44,6 +50,7 @@ class PlannedReminder {
     // 'default': a prayer without the adhan, silent during a call.
     'raw': voice?.rawName ?? sound ?? 'default',
     if (voice?.file != null) 'file': voice!.file!.path,
+    if (file != null) 'file': file!.path,
     'payload': payload(true),
   };
 
@@ -59,6 +66,21 @@ class ReminderPlan {
   // The afternoon and resume reminders of the ward: two more per day.
   static const wardStart = idEnd;
   static const wardEnd = 729000;
+  // The iqama after each prayer and the listening ward: eight more per day.
+  static const extraStart = 730000;
+  static const extraEnd = 734000;
+
+  /// Slots 0 to 4 are the iqama of the prayers, 5 is the listening ward.
+  static int extraId(DateTime date, int slot) =>
+      extraStart + (idFor(date, 0) - idStart) ~/ 16 * 8 + slot;
+
+  static const iqamaSound = 'dhikr_iqama';
+
+  /// The iqama is downloaded once from the noor-audio repository. Until it
+  /// arrives, its reminder has the phone's own notification sound.
+  static final iqamaUrl = Uri.parse(
+      'https://raw.githubusercontent.com/hozifabadr/noor-audio/main/iqama.mp3');
+  static File? get iqamaFile => QuranDownloads.instance.localFile(iqamaUrl);
 
   static int wardId(DateTime date, int slot) =>
       wardStart + (idFor(date, 0) - idStart) ~/ 16 * 2 + slot;
@@ -101,7 +123,9 @@ class ReminderPlan {
   }
 
   static bool owns(int id) =>
-      (id >= idStart && id < wardEnd) || (id >= 710000 && id < 711000);
+      (id >= idStart && id < wardEnd) ||
+      (id >= extraStart && id < extraEnd) ||
+      (id >= 710000 && id < 711000);
 
   /// Each prayer has a stable ID based on its calendar date and slot.
   /// Keep prayers first when iOS's 64 pending-notification limit is relevant.
@@ -122,7 +146,20 @@ class ReminderPlan {
         final day = tz.TZDateTime(prayerZone, now.year, now.month, now.day + d);
         var slot = 0;
         for (final item in pref.times(day).entries) {
+          final index = slot;
           final id = idFor(day, slot++);
+          // Planned even once the adhan has sounded and the iqama has not.
+          final iqama =
+              item.value.add(Duration(minutes: pref.iqamaMinutes));
+          if (pref.iqama && iqama.isAfter(instant)) {
+            other.add(PlannedReminder(
+                extraId(day, index),
+                'إقامة صلاة ${item.key}',
+                'حان وقت إقامة الصلاة',
+                iqama,
+                sound: iqamaFile == null ? null : iqamaSound,
+                file: iqamaFile));
+          }
           if (!item.value.isAfter(instant)) continue;
           prayers.add(
             PlannedReminder(
@@ -183,7 +220,7 @@ class ReminderPlan {
         if (pref.friday && day.weekday == DateTime.friday) {
           add(
             8,
-            9 * 60,
+            pref.fridayMinutes,
             'تذكير الجمعة',
             'قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ',
             sound: 'dhikr_jumuah',
@@ -209,8 +246,12 @@ class ReminderPlan {
           // Again at Asr (4 pm without a location) if it is still unread.
           final first = tz.TZDateTime(deviceZone, day.year, day.month, day.day,
               pref.dailyMinutes ~/ 60, pref.dailyMinutes % 60);
-          final asr = pref.times(day)['العصر'] ??
-              tz.TZDateTime(deviceZone, day.year, day.month, day.day, 16);
+          final chosen = pref.wardAgainMinutes;
+          final asr = chosen != null
+              ? tz.TZDateTime(deviceZone, day.year, day.month, day.day,
+                  chosen ~/ 60, chosen % 60)
+              : pref.times(day)['العصر'] ??
+                  tz.TZDateTime(deviceZone, day.year, day.month, day.day, 16);
           final afternoon =
               isToday ? ward.afternoonText : ward.afternoonFullText;
           if (afternoon != null &&
@@ -230,10 +271,29 @@ class ReminderPlan {
             }
           }
         }
+        if (pref.listen) {
+          final isToday = ward != null &&
+              day.year == ward.date.year &&
+              day.month == ward.date.month &&
+              day.day == ward.date.day;
+          // Nothing to remind about once today's listening is complete.
+          final text = ward == null
+              ? 'استمع إلى وردك من القرآن'
+              : isToday
+                  ? ward.listenText
+                  : ward.listenFullText;
+          final at = tz.TZDateTime(deviceZone, day.year, day.month, day.day,
+              pref.listenMinutes ~/ 60, pref.listenMinutes % 60);
+          if (text != null && at.isAfter(instant)) {
+            other.add(PlannedReminder(
+                extraId(day, 5), 'ورد السماع', text, at,
+                sound: dhikrSound(day, 1)));
+          }
+        }
         if (pref.salawatAyah) {
           const title = 'الصلاة على النبي ﷺ';
           const body = 'صلِّ على محمد ﷺ';
-          add(11, PrayerPreferences.salawatMorningMinutes, title, body,
+          add(11, pref.salawatMorningMinutes, title, body,
               sound: salawatSound(day, 0));
           // After the four prayers; needs the prayer location.
           final times = pref.times(day);
@@ -241,7 +301,13 @@ class ReminderPlan {
           for (final name in ['الظهر', 'العصر', 'المغرب', 'العشاء']) {
             final turn = slot - 11;
             final id = idFor(day, slot++);
-            final time = times[name]?.add(PrayerPreferences.salawatAfterPrayer);
+            // A clock time chosen for this one replaces "after the prayer".
+            final chosen = pref.salawatTime(turn);
+            final time = chosen != null
+                ? tz.TZDateTime(deviceZone, day.year, day.month, day.day,
+                    chosen ~/ 60, chosen % 60)
+                : times[name]
+                    ?.add(Duration(minutes: pref.salawatAfterMinutes));
             if (time != null && time.isAfter(instant)) {
               other.add(PlannedReminder(id, title, body, time,
                   sound: salawatSound(day, turn)));
@@ -481,7 +547,9 @@ class Reminders extends ChangeNotifier {
 
   NotificationDetails _details(PlannedReminder item) {
     final voice = _builtIn(item.voice);
-    final dhikr = item.sound;
+    // The iqama recording is not inside the app, so only the native player
+    // can sound it.
+    final dhikr = item.sound == ReminderPlan.iqamaSound ? null : item.sound;
     if (dhikr != null) {
       // Android fixes the sound per channel, so each recording has its own.
       return NotificationDetails(
@@ -626,9 +694,27 @@ class Reminders extends ChangeNotifier {
     }
   }
 
+  bool _fetchingIqama = false;
+
+  /// Fetches the iqama recording when it is wanted and not on the phone yet,
+  /// then writes the reminders again with it.
+  Future<void> _fetchIqama() async {
+    if (_fetchingIqama || ReminderPlan.iqamaFile != null) return;
+    _fetchingIqama = true;
+    try {
+      await QuranDownloads.instance.download(ReminderPlan.iqamaUrl);
+    } catch (e) {
+      debugPrint('Iqama recording: $e'); // Tried again at the next refresh.
+    } finally {
+      _fetchingIqama = false;
+    }
+    if (ReminderPlan.iqamaFile != null) await refresh();
+  }
+
   Future<void> _rebuild({bool force = false}) async {
     if (!available) return;
     final pref = PrayerPreferences.instance;
+    if (pref.enabled && pref.prayers && pref.iqama) unawaited(_fetchIqama());
     try {
       final zone = await updateZone();
       final oldExact = exact;
@@ -643,8 +729,21 @@ class Reminders extends ChangeNotifier {
         var nativeSalawat = false;
         if (Platform.isAndroid && _nativeAvailable) {
           final wanted = pref.enabled && pref.salawat && notificationsAllowed;
+          // The adhan times: the reminder is quiet for half an hour after.
+          final quiet = <int>[];
+          final place = pref.prayerZone;
+          if (wanted && place != null) {
+            final now = tz.TZDateTime.now(place);
+            for (var d = -1; d < 60; d++) {
+              final day =
+                  tz.TZDateTime(place, now.year, now.month, now.day + d);
+              quiet.addAll(
+                  pref.times(day).values.map((t) => t.millisecondsSinceEpoch));
+            }
+          }
           nativeSalawat = await _native.invokeMethod<bool>('salawat', {
                 'minutes': wanted && exact ? pref.salawatMinutes : 0,
+                'quiet': quiet,
               }) ==
               true;
         }
@@ -702,7 +801,7 @@ class Reminders extends ChangeNotifier {
               DateTime.now(),
               days: Platform.isIOS ? 6 : 14,
               deviceZone: zone,
-              limit: Platform.isIOS ? 59 : 250,
+              limit: Platform.isIOS ? 59 : 340,
               ward: DailyStore.instance.ready
                   ? DailyStore.instance.status()
                   : null,

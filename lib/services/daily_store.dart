@@ -61,6 +61,35 @@ class DailyStore extends ChangeNotifier {
     _wardNotify();
   }
 
+  /// The listening ward, in quarters of a hizb a day.
+  static const maxListenRubs = 240;
+  int get listenRubs =>
+      (_prefs.getInt('listenRubs') ?? 1).clamp(1, maxListenRubs).toInt();
+  double get listened => _prefs.getDouble('listenHeard-$_today') ?? 0;
+  // A moment is lost between files: do not ask for it again.
+  bool get listenDone => listened >= listenRubs - 0.03;
+  int get listenLeft =>
+      listenDone ? 0 : listenRubs - (listened + 0.03).floor();
+
+  Future<void> setListenRubs(int rubs) async {
+    await _prefs.setInt('listenRubs', rubs.clamp(1, maxListenRubs).toInt());
+    _wardNotify();
+  }
+
+  /// Called while a recitation is playing. The reminders are rewritten only
+  /// when the ward is completed, and when listening stops.
+  Future<void> addListened(double rubs) async {
+    final before = listenDone;
+    await _prefs.setDouble('listenHeard-$_today', listened + rubs);
+    if (!before && listenDone) {
+      _wardNotify();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void listeningStopped() => wardChanged.value++;
+
   /// Whether the ward was chosen in quarters rather than pages.
   bool get inRubs => _prefs.getBool('wardInRubs') ?? false;
 
@@ -173,6 +202,10 @@ class DailyStore extends ChangeNotifier {
       resumeText: resume,
       resumeAt:
           at == null ? null : DateTime.fromMillisecondsSinceEpoch(at),
+      listenText: listenDone
+          ? null
+          : 'بقي من ورد السماع: ${listenLabel(listenLeft)}',
+      listenFullText: 'ورد السماع اليوم: ${listenLabel(listenRubs)}',
     );
   }
 

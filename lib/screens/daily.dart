@@ -540,6 +540,120 @@ class WardScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _chooseListen(BuildContext context) async {
+    // A negative choice asks for a number: -1 quarters, -8 ajza.
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('كم تسمع كل يوم؟',
+                style: Theme.of(context).textTheme.titleLarge),
+            for (final (rubs, name) in const [
+              (1, 'ربع'),
+              (2, 'نصف حزب (ربعان)'),
+              (4, 'حزب (٤ أرباع)'),
+              (8, 'جزء (٨ أرباع)'),
+              (16, 'جزءان'),
+              (24, 'ثلاثة أجزاء'),
+            ])
+              ListTile(
+                  title: Text(name),
+                  onTap: () => Navigator.pop(context, rubs)),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('عدد أرباع أختاره'),
+              onTap: () => Navigator.pop(context, -1),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('عدد أجزاء أختاره'),
+              onTap: () => Navigator.pop(context, -8),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    var rubs = picked;
+    if (picked < 0) {
+      final unit = -picked;
+      final count = await showDialog<int>(
+        context: context,
+        builder: (_) => _IntervalDialog(
+          1,
+          title: unit == 1 ? 'كم ربعًا كل يوم؟' : 'كم جزءًا كل يوم؟',
+          min: 1,
+          max: DailyStore.maxListenRubs ~/ unit,
+          unit: unit == 1 ? 'ربع' : 'جزء',
+        ),
+      );
+      if (count == null) return;
+      rubs = count * unit;
+    }
+    await DailyStore.instance.setListenRubs(rubs);
+  }
+
+  Widget _listenCard(BuildContext context) {
+    final prefs = PrayerPreferences.instance;
+    final store = DailyStore.instance;
+    final time = TimeOfDay(
+        hour: prefs.listenMinutes ~/ 60, minute: prefs.listenMinutes % 60);
+    return Card(
+      child: Column(children: [
+        ListTile(
+          leading: const Icon(Icons.headphones),
+          title: const Text('ورد السماع'),
+          subtitle: Text(store.listenDone
+              ? 'أتممت ورد السماع (${listenLabel(store.listenRubs)}) ✓'
+              : 'وردك ${listenLabel(store.listenRubs)} • باقي ${listenLabel(store.listenLeft)}'),
+          trailing: TextButton(
+            onPressed: () => _chooseListen(context),
+            child: const Text('تغيير'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: LinearProgressIndicator(
+            value: (store.listened / store.listenRubs)
+                .clamp(0.0, 1.0)
+                .toDouble(),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.all(12),
+          child: Text('يُحسب تلقائيًا وأنت تسمع القرآن داخل التطبيق.'),
+        ),
+        SwitchListTile(
+          title: const Text('ذكّرني بورد السماع'),
+          value: prefs.listen,
+          onChanged: (v) async {
+            if (v && !prefs.enabled) {
+              if (!await Reminders.instance.requestPermissions()) return;
+              await prefs.setBool('remindersEnabled', true);
+            }
+            await prefs.setBool('reminderListen', v);
+            await Reminders.instance.refresh();
+          },
+        ),
+        if (prefs.listen)
+          ListTile(
+            title: const Text('موعد تذكير السماع'),
+            trailing: Text(time.format(context)),
+            onTap: () async {
+              final t =
+                  await showTimePicker(context: context, initialTime: time);
+              if (t == null) return;
+              await prefs.setInt('listenMinutes', t.hour * 60 + t.minute);
+              await Reminders.instance.refresh();
+            },
+          ),
+      ]),
+    );
+  }
+
   Widget _reminderCard(BuildContext context) {
     final prefs = PrayerPreferences.instance;
     return Card(
@@ -725,6 +839,7 @@ class WardScreen extends StatelessWidget {
                   ),
                 ),
             _reminderCard(context),
+            _listenCard(context),
             const SizedBox(height: 12),
             Card(
               child: Padding(
@@ -937,11 +1052,35 @@ class _ReminderScreenState extends State<ReminderScreen> {
     onChanged: busy ? null : (v) => _run(() => prefs.setBool(key, v)),
   );
 
+  static String _hhmm(int minutes) =>
+      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+
+  Widget _minutesTile(
+    String title,
+    String subtitle, {
+    required int value,
+    required int max,
+    required Future<void> Function(int) save,
+  }) => ListTile(
+    title: Text(title),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.edit_outlined),
+    onTap: busy
+        ? null
+        : () async {
+            final minutes = await showDialog<int>(
+              context: context,
+              builder: (_) => _IntervalDialog(value,
+                  title: title, min: 1, max: max),
+            );
+            if (minutes == null || !mounted) return;
+            await _run(() => save(minutes));
+          },
+  );
+
   Widget _timeTile(String title, String key, int minutes) => ListTile(
     title: Text(title),
-    trailing: Text(
-      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}',
-    ),
+    trailing: Text(_hhmm(minutes)),
     onTap: busy ? null : () => _time(key, minutes),
   );
 
@@ -1111,6 +1250,15 @@ class _ReminderScreenState extends State<ReminderScreen> {
   List<Widget> _adhanItems(BuildContext context) => [
             _switch('تذكير بالصلوات الخمس', 'reminderPrayers', prefs.prayers),
             _switch('صوت الأذان عند الصلاة', 'reminderAdhan', prefs.adhan),
+            _switch('إقامة الصلاة بعد الأذان', 'reminderIqama', prefs.iqama),
+            if (prefs.iqama)
+              _minutesTile(
+                'موعد الإقامة',
+                'بعد الأذان بـ${minutesLabel(prefs.iqamaMinutes)} (أقصى مدة ٣٠)',
+                value: prefs.iqamaMinutes,
+                max: PrayerPreferences.maxIqamaMinutes,
+                save: (v) => prefs.setInt('iqamaMinutes', v),
+              ),
             const SizedBox(height: 12),
             Text(
               'اختر صوت الأذان',
@@ -1154,6 +1302,11 @@ class _ReminderScreenState extends State<ReminderScreen> {
   List<Widget> _salawatItems(BuildContext context) => [
             _switch('التذكير بالصلاة على النبي ﷺ', 'reminderSalawat', prefs.salawat),
             if (prefs.salawat)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text('يتوقف من وقت الأذان إلى نصف ساعة بعده.'),
+              ),
+            if (prefs.salawat)
               ListTile(
                 title: const Text('التذكير كل'),
                 subtitle: Text('${prefs.salawatMinutes} دقيقة'),
@@ -1163,7 +1316,12 @@ class _ReminderScreenState extends State<ReminderScreen> {
                     : () async {
                         final minutes = await showDialog<int>(
                           context: context,
-                          builder: (_) => _IntervalDialog(prefs.salawatMinutes),
+                          builder: (_) => _IntervalDialog(
+                            prefs.salawatMinutes,
+                            title: 'التذكير كل كام دقيقة؟',
+                            min: PrayerPreferences.minSalawatMinutes,
+                            max: PrayerPreferences.maxSalawatMinutes,
+                          ),
                         );
                         if (minutes == null || !mounted) return;
                         await _run(() => prefs.setInt('salawatMinutes', minutes));
@@ -1171,13 +1329,51 @@ class _ReminderScreenState extends State<ReminderScreen> {
               ),
             _switch('آية الصلاة على النبي ﷺ خمس مرات', 'reminderSalawatAyah',
                 prefs.salawatAyah),
-            if (prefs.salawatAyah)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(prefs.place == null
-                    ? 'الساعة 10 صباحًا فقط الآن؛ حدّد موقعك لتعمل بعد الصلوات أيضًا.'
-                    : 'الساعة 10 صباحًا، وبعد الظهر والعصر والمغرب والعشاء بـ25 دقيقة.'),
+            if (prefs.salawatAyah) ...[
+              _timeTile('موعد المرة الأولى', 'salawatMorningMinutes',
+                  prefs.salawatMorningMinutes),
+              for (final (turn, title, prayer) in const [
+                (1, 'المرة الثانية', 'الظهر'),
+                (2, 'المرة الثالثة', 'العصر'),
+                (3, 'المرة الرابعة', 'المغرب'),
+                (4, 'المرة الخامسة', 'العشاء'),
+              ])
+                ListTile(
+                  title: Text(title),
+                  subtitle: prefs.salawatTime(turn) == null
+                      ? Text('بعد $prayer • اضغط لاختيار وقت')
+                      : null,
+                  trailing: prefs.salawatTime(turn) == null
+                      ? null
+                      : Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(_hhmm(prefs.salawatTime(turn)!)),
+                          IconButton(
+                            tooltip: 'ارجع لبعد $prayer',
+                            icon: const Icon(Icons.restart_alt),
+                            onPressed: busy
+                                ? null
+                                : () => _run(
+                                    () => prefs.clearSalawatTime(turn)),
+                          ),
+                        ]),
+                  onTap: busy
+                      ? null
+                      : () => _time('salawatTime$turn',
+                          prefs.salawatTime(turn) ?? 12 * 60),
+                ),
+              _minutesTile(
+                'المدة بعد الأذان للمرات التي لم تحدد وقتها',
+                'بعد الأذان بـ${minutesLabel(prefs.salawatAfterMinutes)}',
+                value: prefs.salawatAfterMinutes,
+                max: PrayerPreferences.maxSalawatAfter,
+                save: (v) => prefs.setInt('salawatAfterMinutes', v),
               ),
+              if (prefs.place == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('حدّد موقعك لتعمل بعد الصلوات، أو حدّد وقت كل مرة.'),
+                ),
+            ],
           ];
 
   List<Widget> _adhkarItems(BuildContext context) => [
@@ -1201,13 +1397,40 @@ class _ReminderScreenState extends State<ReminderScreen> {
 
   List<Widget> _wardItems(BuildContext context) => [
             _switch('تذكير الورد اليومي', 'reminderDaily', prefs.daily),
-            if (prefs.daily)
+            if (prefs.daily) ...[
               _timeTile('موعد تذكير الورد', 'dailyMinutes', prefs.dailyMinutes),
+              ListTile(
+                title: const Text('التذكير الثاني إن لم تكمله'),
+                subtitle: prefs.wardAgainMinutes == null
+                    ? const Text('عند العصر • اضغط لاختيار موعد')
+                    : null,
+                trailing: prefs.wardAgainMinutes == null
+                    ? null
+                    : Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(_hhmm(prefs.wardAgainMinutes!)),
+                        IconButton(
+                          tooltip: 'ارجع لوقت العصر',
+                          icon: const Icon(Icons.restart_alt),
+                          onPressed:
+                              busy ? null : () => _run(prefs.clearWardAgain),
+                        ),
+                      ]),
+                onTap: busy
+                    ? null
+                    : () => _time('wardAgainMinutes',
+                        prefs.wardAgainMinutes ?? 16 * 60),
+              ),
+            ],
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                  'يذكّرك في موعده بما بقي، ثم عند العصر إن لم تكمله (الرابعة عصرًا إن لم تحدد موقعك)، وبعد ساعتين إن توقفت في منتصفه.'),
+                  'يذكّرك في موعده بما بقي، ثم مرة ثانية إن لم تكمله، وبعد ساعتين إن توقفت في منتصفه.'),
             ),
+            const Divider(),
+            _switch('تذكير ورد السماع', 'reminderListen', prefs.listen),
+            if (prefs.listen)
+              _timeTile(
+                  'موعد تذكير السماع', 'listenMinutes', prefs.listenMinutes),
             ListTile(
               leading: const Icon(Icons.tune),
               title: const Text('مقدار الورد والأذكار'),
@@ -1258,6 +1481,9 @@ class _ReminderScreenState extends State<ReminderScreen> {
               'reminderFriday',
               prefs.friday,
             ),
+            if (prefs.friday)
+              _timeTile('موعد تذكير الجمعة', 'fridayMinutes',
+                  prefs.fridayMinutes),
           ];
 
   List<Widget> _mainItems(BuildContext context) => [
@@ -1423,8 +1649,15 @@ class SettingsScreen extends StatelessWidget {
 
 /// Picks the salawat reminder interval in minutes.
 class _IntervalDialog extends StatefulWidget {
-  const _IntervalDialog(this.initial);
-  final int initial;
+  const _IntervalDialog(
+    this.initial, {
+    required this.title,
+    required this.min,
+    required this.max,
+    this.unit = 'دقيقة',
+  });
+  final int initial, min, max;
+  final String title, unit;
   @override
   State<_IntervalDialog> createState() => _IntervalDialogState();
 }
@@ -1441,10 +1674,10 @@ class _IntervalDialogState extends State<_IntervalDialog> {
       return i >= 0 ? '$i' : j >= 0 ? '$j' : c;
     }).join();
     final value = int.tryParse(digits);
-    const min = PrayerPreferences.minSalawatMinutes;
-    const max = PrayerPreferences.maxSalawatMinutes;
+    final min = widget.min;
+    final max = widget.max;
     if (value == null || value < min || value > max) {
-      setState(() => error = 'اكتب عددًا من $min إلى $max دقيقة');
+      setState(() => error = 'اكتب عددًا من $min إلى $max');
       return;
     }
     Navigator.pop(context, value);
@@ -1452,14 +1685,14 @@ class _IntervalDialogState extends State<_IntervalDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('التذكير كل كام دقيقة؟'),
+    title: Text(widget.title),
     content: TextFormField(
       initialValue: text,
       autofocus: true,
       keyboardType: TextInputType.number,
       decoration: InputDecoration(
-        suffixText: 'دقيقة',
-        helperText: 'أقل مدة 5 دقائق',
+        suffixText: widget.unit,
+        helperText: 'من ${widget.min} إلى ${widget.max}',
         errorText: error,
       ),
       onChanged: (v) => text = v,

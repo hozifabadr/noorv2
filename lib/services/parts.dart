@@ -141,13 +141,20 @@ class PartAudio {
     for (var n = from; n < from + count && n <= total(quarters); n++) {
       final name = title(quarters, n);
       for (final span in spans(index, quran, quarters, n)) {
-        MediaItem tag(String id, String what) => MediaItem(
+        MediaItem tag(String id, String what, int first, int last) =>
+            MediaItem(
               id: id,
               title: 'سورة ${span.surah.name} · $what',
               album: name,
               artist: '${reciter.name} · $name',
               artUri: QuranAudio.artwork,
-              extras: {'set': set, 'unit': n},
+              extras: {
+                'set': set,
+                'unit': n,
+                'surah': span.surah.id,
+                'from': first,
+                'to': last,
+              },
             );
         UriAudioSource source(Uri uri, MediaItem item) {
           final file = downloads.localFile(uri);
@@ -158,7 +165,7 @@ class PartAudio {
         if (reciter.ayah != null) {
           for (var a = span.first; a <= span.last; a++) {
             final uri = reciter.ayah!.urlFor(span.surah.id, a);
-            sources.add(source(uri, tag(uri.toString(), 'الآية $a')));
+            sources.add(source(uri, tag(uri.toString(), 'الآية $a', a, a)));
           }
         } else {
           final uri = reciter.surah!.urlFor(span.surah.id);
@@ -171,7 +178,7 @@ class PartAudio {
           }
           // The fragment keeps the part apart from the whole surah.
           final item = tag('$uri#$set-$n',
-              'الآيات ${span.first}–${span.last}');
+              'الآيات ${span.first}–${span.last}', span.first, span.last);
           sources.add(ClippingAudioSource(
             child: source(uri, item),
             start: Duration(milliseconds: start),

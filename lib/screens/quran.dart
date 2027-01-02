@@ -458,7 +458,7 @@ class _MushafReaderState extends State<MushafReader>
     if (speed.dx < 0 && _atRightEdge) _go(_page - 1);
   }
 
-  /// A new page keeps the size and opens at its top right, where it starts.
+  /// A new page keeps the size and opens at its top, in the middle.
   void _keepZoom() {
     final s = _zoom.value.getMaxScaleOnAxis();
     if (s <= 1.01) {
@@ -467,7 +467,7 @@ class _MushafReaderState extends State<MushafReader>
       return;
     }
     _zoom.value = Matrix4.diagonal3Values(s, s, 1)
-      ..setTranslationRaw(_pageSize.width * (1 - s), 0, 0);
+      ..setTranslationRaw(_pageSize.width * (1 - s) / 2, 0, 0);
   }
 
   void _go(int page) {
@@ -682,32 +682,30 @@ class _MushafReaderState extends State<MushafReader>
                 ),
                   );
                 }),
-                if (_zoomed) ...[
+                // At the bottom, clear of the text being read.
+                if (_zoomed)
                   Positioned(
-                    left: 4,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: IconButton.filledTonal(
-                        tooltip: 'الصفحة التالية',
-                        icon: const Icon(Icons.keyboard_double_arrow_left),
-                        onPressed: () => _go(_page + 1),
-                      ),
+                    left: 0,
+                    right: 0,
+                    bottom: 8,
+                    child: Row(
+                      textDirection: TextDirection.ltr,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton.filledTonal(
+                          tooltip: 'الصفحة التالية',
+                          icon: const Icon(Icons.keyboard_double_arrow_left),
+                          onPressed: () => _go(_page + 1),
+                        ),
+                        const SizedBox(width: 24),
+                        IconButton.filledTonal(
+                          tooltip: 'الصفحة السابقة',
+                          icon: const Icon(Icons.keyboard_double_arrow_right),
+                          onPressed: () => _go(_page - 1),
+                        ),
+                      ],
                     ),
                   ),
-                  Positioned(
-                    right: 4,
-                    top: 0,
-                    bottom: 0,
-                    child: Center(
-                      child: IconButton.filledTonal(
-                        tooltip: 'الصفحة السابقة',
-                        icon: const Icon(Icons.keyboard_double_arrow_right),
-                        onPressed: () => _go(_page - 1),
-                      ),
-                    ),
-                  ),
-                ],
                 if (_bars)
                   PositionedDirectional(
                     end: 8,

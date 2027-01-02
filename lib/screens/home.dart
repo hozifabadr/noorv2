@@ -8,6 +8,8 @@ import 'daily.dart';
 import 'prayer_guide.dart';
 import 'sunnah.dart';
 import '../services/reminders.dart';
+import '../services/prayer.dart';
+import 'common.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -21,6 +23,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _firstStart());
+  }
+
+  /// Every reminder is on from the start, so ask for what they need once.
+  Future<void> _firstStart() async {
+    final prefs = PrayerPreferences.instance;
+    if (!Reminders.instance.available ||
+        !prefs.enabled ||
+        prefs.askedPermissions) {
+      return;
+    }
+    await prefs.setBool('askedPermissions', true);
+    await Reminders.instance.requestPermissions();
+    await Reminders.instance.refresh();
+    if (!mounted || prefs.place != null) return;
+    final set = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حدّد موقعك'),
+        content: const Text(
+            'الأذان والإقامة يحتاجان موقعك لحساب مواعيد الصلاة.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('لاحقًا'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('تحديد الموقع'),
+          ),
+        ],
+      ),
+    );
+    if (set == true && mounted) {
+      open(context, const ReminderScreen(section: NotifySection.location));
+    }
   }
 
   @override

@@ -33,7 +33,9 @@ public final class NoorActivity extends AudioServiceActivity {
                         break;
                     case "salawat":
                         Integer minutes = call.argument("minutes");
-                        result.success(AdhanScheduler.salawat(app, minutes == null ? 0 : minutes));
+                        List<?> quiet = call.argument("quiet");
+                        result.success(AdhanScheduler.salawat(app,
+                                minutes == null ? 0 : minutes, quiet));
                         break;
                     case "test":
                         result.success(AdhanScheduler.test(app, call.arguments));

@@ -62,6 +62,7 @@ void main() {
   test('الأذان يظل قابلًا للجدولة عند تعذر منطقة الهاتف ولا تُعاد مواعيد ماضية', () async {
     final p = PrayerPreferences.instance;
     await p.setPlace(PrayerPlace.cities[0]);
+    await p.setBool('reminderIqama', false);
     final zone = tz.getLocation('Africa/Cairo');
     final now = tz.TZDateTime(zone, 2026, 12, 22, 18);
     final plan = ReminderPlan.build(p, now, days: 2, deviceZone: null, limit: 60);
@@ -81,8 +82,24 @@ void main() {
     int count() => ReminderPlan.build(p, now, days: 1, deviceZone: zone, limit: 60)
         .where((e) => ReminderPlan.salawatSounds.contains(e.sound))
         .length;
-    expect(count(), 0);
-    await p.setBool('reminderSalawatAyah', true);
     expect(count(), 5);
+    await p.setBool('reminderSalawatAyah', false);
+    expect(count(), 0);
+  });
+
+  test('الإقامة بعد كل أذان بالمدة التي اختارها المستخدم', () async {
+    final p = PrayerPreferences.instance;
+    await p.setPlace(PrayerPlace.cities[0]);
+    final zone = tz.getLocation('Africa/Cairo');
+    final now = tz.TZDateTime(zone, 2026, 12, 22);
+    await p.setInt('iqamaMinutes', 45);
+    final plan =
+        ReminderPlan.build(p, now, days: 1, deviceZone: zone, limit: 60);
+    final iqama = plan.where((e) => e.title.startsWith('إقامة')).toList();
+    expect(iqama.length, 5);
+    expect(iqama.first.at,
+        p.times(now)['الفجر']!.add(const Duration(minutes: 30)));
+    expect(iqama.every((e) => ReminderPlan.owns(e.id)), isTrue);
+    expect(plan.map((e) => e.id).toSet().length, plan.length);
   });
 }

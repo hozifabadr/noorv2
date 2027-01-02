@@ -24,6 +24,9 @@ final class AdhanScheduler {
     static final int SALAWAT_ID = 729001;
     private static final String SALAWAT_MINUTES = "salawatMinutes";
     private static final String SALAWAT_AT = "salawatAt";
+    private static final String SALAWAT_QUIET = "salawatQuiet";
+    // The interval salawat is quiet from an adhan until this long after it.
+    private static final long QUIET = 30 * 60 * 1000L;
     private static final String STORE = "noor_native_adhan_v1";
     private static final String KEY = "alarms";
     private static final long MAX_LATE = 15 * 60 * 1000L;
@@ -66,14 +69,15 @@ final class AdhanScheduler {
         Map<?, ?> map = (Map<?, ?>) input;
         int id = ((Number)map.get("id")).intValue();
         long at = ((Number)map.get("at")).longValue();
-        if (!(id == TEST_ID || (id >= 720000 && id < 729000))) {
+        if (!(id == TEST_ID || (id >= 720000 && id < 729000)
+                || (id >= 730000 && id < 734000))) {
             throw new IllegalArgumentException("Invalid prayer alarm ID");
         }
         String raw = (String)map.get("raw");
         // A downloaded adhan comes with the path of its file.
         String file = map.get("file") instanceof String ? (String)map.get("file") : "";
         boolean downloaded = !file.isEmpty() && new File(file).isFile();
-        if (raw == null || (!"default".equals(raw) && (!raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary|athb|athb2|khattab)_adhan|dhikr_([123]|jumuah|ward|salawat(_[0-9]+)?))")
+        if (raw == null || (!"default".equals(raw) && (!raw.matches("(madinah_fajr|(madinah|makkah|naqshbandi|rifaat|minshawi|banna|abdulbasit|husary|athb|athb2|khattab)_adhan|dhikr_([123]|jumuah|ward|iqama|salawat(_[0-9]+)?))")
                 || (!downloaded && c.getResources().getIdentifier(raw, "raw", c.getPackageName()) == 0)))) {
             throw new IllegalArgumentException("Missing adhan recording");
         }
@@ -124,7 +128,8 @@ final class AdhanScheduler {
         try {
             String raw = row.optString("raw");
             book(c, at, pi, "default".equals(raw) || raw.endsWith("_adhan")
-                    || raw.startsWith("madinah_fajr") || raw.startsWith("dhikr_salawat"));
+                    || raw.startsWith("madinah_fajr") || raw.startsWith("dhikr_salawat")
+                    || "dhikr_iqama".equals(raw));
             return true;
         } catch (RuntimeException e) {
             pi.cancel();
@@ -225,9 +230,29 @@ final class AdhanScheduler {
         }
     }
 
+    /** The same time, or the end of the adhan's quiet half hour. */
+    static long afterAdhan(Context c, long at) {
+        try {
+            JSONArray times = new JSONArray(prefs(c).getString(SALAWAT_QUIET, "[]"));
+            // In time order, so one pass is enough.
+            for (int i = 0; i < times.length(); i++) {
+                long adhan = times.getLong(i);
+                if (at >= adhan && at < adhan + QUIET) at = adhan + QUIET;
+            }
+        } catch (Exception e) {
+            Log.e("NoorAdhan", "Read prayer times", e);
+        }
+        return at;
+    }
+
     /** The interval salawat reminder: one alarm that books the next one.
      * Zero minutes turns it off. Reopening the app keeps the running count. */
-    static boolean salawat(Context c, int minutes) {
+    static boolean salawat(Context c, int minutes, List<?> quiet) {
+        JSONArray times = new JSONArray();
+        if (quiet != null) for (Object value : quiet) {
+            if (value instanceof Number) times.put(((Number)value).longValue());
+        }
+        prefs(c).edit().putString(SALAWAT_QUIET, times.toString()).commit();
         boolean raw = c.getResources().getIdentifier("salawat", "raw", c.getPackageName()) != 0;
         if (minutes <= 0 || !raw || !canSchedule(c)) {
             PendingIntent pi = salawatPending(c, PendingIntent.FLAG_NO_CREATE);
@@ -244,17 +269,17 @@ final class AdhanScheduler {
         // an app, and setting it twice does not add a second one.
         long booked = prefs(c).getLong(SALAWAT_AT, 0);
         if (prefs(c).getInt(SALAWAT_MINUTES, 0) == minutes && booked > now) {
-            return scheduleSalawat(c, booked);
+            return scheduleSalawat(c, afterAdhan(c, booked));
         }
         prefs(c).edit().putInt(SALAWAT_MINUTES, minutes).commit();
-        return scheduleSalawat(c, now + minutes * 60000L);
+        return scheduleSalawat(c, afterAdhan(c, now + minutes * 60000L));
     }
 
     /** Books the next reminder. False if it was turned off meanwhile. */
     static boolean nextSalawat(Context c) {
         int minutes = prefs(c).getInt(SALAWAT_MINUTES, 0);
         if (minutes <= 0) return false;
-        scheduleSalawat(c, System.currentTimeMillis() + minutes * 60000L);
+        scheduleSalawat(c, afterAdhan(c, System.currentTimeMillis() + minutes * 60000L));
         return true;
     }
 

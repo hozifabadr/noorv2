@@ -14,6 +14,7 @@ import 'services/daily_store.dart';
 import 'services/prayer.dart';
 import 'services/reminders.dart';
 import 'services/session.dart';
+import 'services/listening.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +55,7 @@ Future<void> main() async {
       if (PrayerPreferences.instance.enabled) Reminders.instance.refresh();
     });
   });
+  ListeningTracker.start();
   runApp(const NoorApp());
 }
 

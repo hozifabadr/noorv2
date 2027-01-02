@@ -33,6 +33,27 @@ String adhkarItemsLabel(int count) => switch (count) {
       _ => '${_digits(count)} ذكرًا',
     };
 
+String minutesLabel(int minutes) => switch (minutes) {
+      1 => 'دقيقة واحدة',
+      2 => 'دقيقتان',
+      >= 3 && <= 10 => '${_digits(minutes)} دقائق',
+      _ => '${_digits(minutes)} دقيقة',
+    };
+
+/// An amount of listening, in ajza when it is a whole number of them.
+String listenLabel(int rubs) {
+  if (rubs == 2) return 'نصف حزب';
+  if (rubs == 4) return 'حزب';
+  if (rubs % 8 != 0) return rubsLabel(rubs);
+  final ajza = rubs ~/ 8;
+  return switch (ajza) {
+    1 => 'جزء',
+    2 => 'جزءان',
+    >= 3 && <= 10 => '${_digits(ajza)} أجزاء',
+    _ => '${_digits(ajza)} جزءًا',
+  };
+}
+
 /// The size of the whole ward, in the unit the user chose it in.
 String wardSizeLabel(int goal, {required bool inRubs}) {
   if (!inRubs) return pagesLabel(goal);
@@ -64,7 +85,13 @@ class WardStatus {
     this.afternoonText,
     this.resumeText,
     this.resumeAt,
+    this.listenText,
+    this.listenFullText,
   });
+
+  /// The listening ward: what is left today (null when complete), and the
+  /// words for the following days.
+  final String? listenText, listenFullText;
 
   /// The day the progress belongs to.
   final DateTime date;

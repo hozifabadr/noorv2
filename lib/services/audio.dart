@@ -295,6 +295,7 @@ class QuranAudio {
         album: 'القرآن الكريم • نور',
         artUri: _artwork,
         artist: '${reciter.name} · ${reciter.type?.label ?? reciter.moshaf}',
+        extras: {'surah': id},
       );
       sources.add(
         file == null

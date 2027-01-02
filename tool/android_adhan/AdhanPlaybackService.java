@@ -211,7 +211,8 @@ public final class AdhanPlaybackService extends Service {
         // Nothing may sound over a call or on a silenced phone.
         if (mustBeQuiet(c)) { showReminder(c, request); return; }
         int raw = soundResource(c, request);
-        if (raw == 0) return;
+        // A downloaded reminder has no copy inside the app.
+        if (raw == 0) { showReminder(c, request); return; }
         Uri sound = Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + c.getPackageName() + "/" + raw);
         // Separate channel per recording; notification channel sounds are immutable.
         String channel = FALLBACK_CHANNEL + "_" + c.getResources().getResourceEntryName(raw);

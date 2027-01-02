@@ -38,6 +38,9 @@ public final class AdhanAlarmReceiver extends BroadcastReceiver {
     private static void salawat(Context context) {
         if (!AdhanScheduler.nextSalawat(context)
                 || !AdhanPlaybackService.notificationsAllowed(context)) return;
+        // A late alarm may land just after an adhan: nothing then.
+        long now = System.currentTimeMillis();
+        if (AdhanScheduler.afterAdhan(context, now) != now) return;
         Intent playback = new Intent(context, AdhanPlaybackService.class)
                 .putExtra("id", AdhanScheduler.SALAWAT_ID)
                 .putExtra("raw", "salawat")

@@ -164,7 +164,7 @@ class PrayerPreferences extends ChangeNotifier {
         fix.latitude, fix.longitude, validZone));
   }
 
-  bool get enabled => _prefs.getBool('remindersEnabled') ?? false;
+  bool get enabled => _prefs.getBool('remindersEnabled') ?? true;
   bool get prayers => _prefs.getBool('reminderPrayers') ?? true;
   String get adhanVoiceId => _prefs.getString('adhanVoiceId') ?? 'madinah';
   Future<void> setAdhanVoice(String id) async {
@@ -172,11 +172,46 @@ class PrayerPreferences extends ChangeNotifier {
     notifyListeners();
   }
   bool get adhan => _prefs.getBool('reminderAdhan') ?? true;
-  bool get salawat => _prefs.getBool('reminderSalawat') ?? false;
+  bool get salawat => _prefs.getBool('reminderSalawat') ?? true;
   /// The recorded verse, five times a day. Separate from the interval reminder.
-  bool get salawatAyah => _prefs.getBool('reminderSalawatAyah') ?? false;
-  static const salawatMorningMinutes = 10 * 60;
-  static const salawatAfterPrayer = Duration(minutes: 25);
+  bool get salawatAyah => _prefs.getBool('reminderSalawatAyah') ?? true;
+  int get salawatMorningMinutes =>
+      _prefs.getInt('salawatMorningMinutes') ?? 10 * 60;
+  /// A clock time for one of the four later reminders, numbered 1 to 4;
+  /// null means after its prayer.
+  int? salawatTime(int turn) => _prefs.getInt('salawatTime$turn');
+  Future<void> clearSalawatTime(int turn) async {
+    await _prefs.remove('salawatTime$turn');
+    notifyListeners();
+  }
+
+  static const maxSalawatAfter = 120;
+  int get salawatAfterMinutes => (_prefs.getInt('salawatAfterMinutes') ?? 25)
+      .clamp(1, maxSalawatAfter)
+      .toInt();
+
+  /// The iqama recording, some minutes after each adhan.
+  bool get iqama => _prefs.getBool('reminderIqama') ?? true;
+  static const maxIqamaMinutes = 30;
+  int get iqamaMinutes => (_prefs.getInt('iqamaMinutes') ?? 5)
+      .clamp(1, maxIqamaMinutes)
+      .toInt();
+
+  int get fridayMinutes => _prefs.getInt('fridayMinutes') ?? 9 * 60;
+
+  /// The second reminder of an unread ward; null means at Asr.
+  int? get wardAgainMinutes => _prefs.getInt('wardAgainMinutes');
+  Future<void> clearWardAgain() async {
+    await _prefs.remove('wardAgainMinutes');
+    notifyListeners();
+  }
+
+  /// The reminder of the listening ward.
+  bool get listen => _prefs.getBool('reminderListen') ?? true;
+  int get listenMinutes => _prefs.getInt('listenMinutes') ?? 21 * 60;
+
+  /// Whether the notification permission was asked for on the first start.
+  bool get askedPermissions => _prefs.getBool('askedPermissions') ?? false;
   static const minSalawatMinutes = 5;
   static const maxSalawatMinutes = 24 * 60;
   int get salawatMinutes => (_prefs.getInt('salawatMinutes') ?? 60)
