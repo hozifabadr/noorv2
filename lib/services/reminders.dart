@@ -811,7 +811,10 @@ class Reminders extends ChangeNotifier {
       // ordinary reminders and all iOS alarms on the existing plugin.
       final nativePlan = Platform.isAndroid && exact && _nativeAvailable
           ? plan
-              .where((r) => r.sound != null || r.prayer)
+              .where((r) =>
+                  // The iqama too before its recording has arrived, so that
+                  // it stays silent while a recording is made.
+                  r.sound != null || r.prayer || r.id >= ReminderPlan.extraStart)
               .toList()
           : <PlannedReminder>[];
       final nativeRegistered = Platform.isAndroid && _nativeAvailable

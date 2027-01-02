@@ -13,6 +13,7 @@ import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
@@ -81,10 +82,24 @@ public final class AdhanPlaybackService extends Service {
         return manager != null && manager.getMode() > AudioManager.MODE_NORMAL;
     }
 
-    /** In a call, or with the phone on silent or vibrate, nothing sounds. */
+    /** Some app is recording from the microphone. Needs no permission;
+     * Android 7 and later. */
+    static boolean isRecording(Context c) {
+        if (Build.VERSION.SDK_INT < 24) return false;
+        AudioManager manager = (AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
+        if (manager == null) return false;
+        for (AudioRecordingConfiguration one : manager.getActiveRecordingConfigurations()) {
+            // A recorder the system has muted in the background does not count.
+            if (Build.VERSION.SDK_INT < 29 || !one.isClientSilenced()) return true;
+        }
+        return false;
+    }
+
+    /** In a call, while recording, or with the phone on silent or vibrate,
+     * nothing sounds. */
     static boolean mustBeQuiet(Context c) {
         AudioManager manager = (AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
-        return inCall(c) || (manager != null
+        return inCall(c) || isRecording(c) || (manager != null
                 && manager.getRingerMode() != AudioManager.RINGER_MODE_NORMAL);
     }
 
@@ -105,9 +120,9 @@ public final class AdhanPlaybackService extends Service {
     }
 
     /** A prayer time without the adhan: the phone's own notification sound,
-     * or silence during a call. */
+     * or silence during a call or a recording. */
     static void showPrayer(Context c, Intent request) {
-        if (inCall(c)) { showReminder(c, request); return; }
+        if (inCall(c) || isRecording(c)) { showReminder(c, request); return; }
         String channel = "noor_prayers_native_v1";
         if (Build.VERSION.SDK_INT >= 26) {
             manager(c).createNotificationChannel(new NotificationChannel(channel,
@@ -263,7 +278,8 @@ public final class AdhanPlaybackService extends Service {
             int raw = downloaded ? 0 : soundResource(this, request);
             if (!downloaded && raw == 0) throw new IllegalStateException("Missing adhan asset");
             audio = (AudioManager)getSystemService(AUDIO_SERVICE);
-            // In a call or on a silenced phone they are a silent notification.
+            // In a call, while recording or on a silenced phone they are a
+            // silent notification.
             if (mustBeQuiet(this)) { silence(request); return START_NOT_STICKY; }
             // The short salawat only lowers a running recitation.
             if (!requestFocus(isSalawat(request)
@@ -335,7 +351,8 @@ public final class AdhanPlaybackService extends Service {
     private final Runnable volumeCheck = new Runnable() {
         @Override public void run() {
             if (player == null || playing == null || audio == null) return;
-            if (turnedDown()) {
+            // A recording started while the sound plays stops it too.
+            if (turnedDown() || isRecording(AdhanPlaybackService.this)) {
                 silence(playing);
                 return;
             }
