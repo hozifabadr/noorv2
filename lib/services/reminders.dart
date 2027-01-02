@@ -79,7 +79,7 @@ class ReminderPlan {
   /// The iqama is downloaded once from the noor-audio repository. Until it
   /// arrives, its reminder has the phone's own notification sound.
   static final iqamaUrl = Uri.parse(
-      'https://raw.githubusercontent.com/hozifabadr/noor-audio/main/iqama.mp3');
+      'https://raw.githubusercontent.com/hozifabadr/noor-audio/main/eqamah-al-salah.mp3');
   static File? get iqamaFile => QuranDownloads.instance.localFile(iqamaUrl);
 
   static int wardId(DateTime date, int slot) =>
